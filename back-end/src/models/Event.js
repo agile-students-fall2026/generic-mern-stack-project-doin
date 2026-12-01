@@ -1,70 +1,15 @@
-
 import mongoose from "mongoose";
-const eventCategories = [
-    "Art",
-    "Food",
-    "Games",
-    "Music",
-    "Social",
-    "Sports",
-];
 
-function validDate(date) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+import {
+    eventCategories,
+    validCapacity,
+    validDate,
+    validImageUrl,
+    validTime,
+    validTimeRange,
+    validTimezone,
+} from "../shared/eventValidation.js";
 
-    const parsed = new Date(`${date}T00:00:00Z`);
-
-    return (
-        !Number.isNaN(parsed.getTime()) &&
-        parsed.toISOString().slice(0, 10) === date
-    );
-}
-
-function validTime(time) {
-    return /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
-}
-
-function validTimezone(timezone) {
-    if (typeof timezone !== "string" || !timezone.trim()) {
-        return false;
-    }
-
-    try {
-        new Intl.DateTimeFormat("en-US", {
-            timeZone: timezone,
-        });
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-function validImageUrl(image) {
-    if (typeof image !== "string" || !image.trim()) {
-        return false;
-    }
-
-    const validLocalImage =
-        /^\/static\/images\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(image) &&
-        !image.includes("..");
-
-    if (validLocalImage) return true;
-
-    if (!/^https?:\/\//i.test(image)) return false;
-
-    try {
-        const parsed = new URL(image);
-
-        return (
-            ["http:", "https:"].includes(parsed.protocol) &&
-            Boolean(parsed.hostname) &&
-            !parsed.username &&
-            !parsed.password
-        );
-    } catch {
-        return false;
-    }
-}
 const eventSchema = new mongoose.Schema({
     title: {
         type: String,
@@ -95,7 +40,7 @@ const eventSchema = new mongoose.Schema({
         required: true,
         validate: {
             validator: function (value) {
-                return validTime(value) && value > this.startTime;
+                return validTimeRange(this.startTime, value);
             },
             message: "End time must be after start time.",
         },
@@ -142,9 +87,13 @@ const eventSchema = new mongoose.Schema({
             },
         ],
         default: [],
+        required: true,
         validate: {
             validator: function (ids) {
-                return new Set(ids.map(String)).size === ids.length;
+                return (
+                    Array.isArray(ids) &&
+                    new Set(ids.map(String)).size === ids.length
+                );
             },
             message: "Attendee IDs cannot be duplicated.",
         },
@@ -156,7 +105,7 @@ const eventSchema = new mongoose.Schema({
         required: true,
         min: 1,
         validate: {
-            validator: Number.isInteger,
+            validator: validCapacity,
             message: "Capacity must be a positive integer.",
         },
     },

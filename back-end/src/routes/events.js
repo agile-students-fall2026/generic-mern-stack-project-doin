@@ -1,24 +1,27 @@
-
 import { Router } from "express";
 import { store } from "../data/store.js";
-const router = Router();
 
+import {
+    eventCategories,
+    normalizeCategory,
+    sendEventError,
+    validateDiscoveryQuery,
+} from "../shared/eventValidation.js";
+
+const router = Router();
 
 router.get("/", (req, res) => {
     const { search, category, location, date } = req.query;
 
-    // Reject repeated parameters and non-string values.
-    const filters = { search, category, location, date };
+    const error = validateDiscoveryQuery(req.query);
 
-    for (const [name, value] of Object.entries(filters)) {
-        if (value !== undefined && typeof value !== "string") {
-            return res.status(400).json({
-                error: {
-                    code: "VALIDATION_ERROR",
-                    message: `Invalid ${name} filter.`,
-                },
-            });
-        }
+    if (error) {
+        return sendEventError(
+            res,
+            400,
+            "VALIDATION_ERROR",
+            error
+        );
     }
 
     let events = store.events.filter(
@@ -36,20 +39,12 @@ router.get("/", (req, res) => {
         );
     }
 
-    // Filter by category, including supported aliases.
+    // Filter by category.
     if (category?.trim()) {
-        const input = category.trim().toLowerCase();
-
-        const aliases = {
-            arts: "art",
-            gaming: "games",
-        };
-
-        const normalizedCategory = aliases[input] ?? input;
+        const normalizedCategory = normalizeCategory(category);
 
         events = events.filter(
-            (event) =>
-                event.category.toLowerCase() === normalizedCategory
+            (event) => event.category === normalizedCategory
         );
     }
 
@@ -62,26 +57,9 @@ router.get("/", (req, res) => {
         );
     }
 
-    // Filter by event date.
+    // Filter by date.
     if (date?.trim()) {
         const selectedDate = date.trim();
-
-        const validFormat = /^\d{4}-\d{2}-\d{2}$/.test(selectedDate);
-        const parsedDate = new Date(`${selectedDate}T00:00:00Z`);
-
-        const validDate =
-            validFormat &&
-            !Number.isNaN(parsedDate.getTime()) &&
-            parsedDate.toISOString().slice(0, 10) === selectedDate;
-
-        if (!validDate) {
-            return res.status(400).json({
-                error: {
-                    code: "VALIDATION_ERROR",
-                    message: "Invalid date filter.",
-                },
-            });
-        }
 
         events = events.filter(
             (event) => event.date === selectedDate
@@ -91,27 +69,27 @@ router.get("/", (req, res) => {
     return res.status(200).json(events);
 });
 
+// Get supported event categories.
+router.get("/categories", (_req, res) => {
+    return res.json(eventCategories);
+});
 
 // Get details of one event using its ID.
-
-router.get("/categories", (_req, res) => {
-    res.json(store.categories);
-});
 router.get("/:eventId", (req, res) => {
     const event = store.events.find(
-        (item) => item.id === req.params.eventId,
+        (item) => item.id === req.params.eventId
     );
 
     if (!event) {
-        return res.status(404).json({
-            error: {
-                code: "NOT_FOUND",
-                message: "Event not found.",
-            },
-        });
+        return sendEventError(
+            res,
+            404,
+            "NOT_FOUND",
+            "Event not found."
+        );
     }
 
-    res.json(event);
+    return res.json(event);
 });
 
 export default router;
