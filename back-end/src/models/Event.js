@@ -1,5 +1,7 @@
-
 import mongoose from "mongoose";
+import { normalizeEventImage } from "../shared/eventFields.js";
+import { normalizeTimeZone } from "../shared/timeZones.js";
+
 const eventCategories = [
     "Art",
     "Food",
@@ -10,7 +12,12 @@ const eventCategories = [
 ];
 
 function validDate(date) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    if (
+        typeof date !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date)
+    ) {
+        return false;
+    }
 
     const parsed = new Date(`${date}T00:00:00Z`);
 
@@ -21,50 +28,12 @@ function validDate(date) {
 }
 
 function validTime(time) {
-    return /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+    return (
+        typeof time === "string" &&
+        /^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+    );
 }
 
-function validTimezone(timezone) {
-    if (typeof timezone !== "string" || !timezone.trim()) {
-        return false;
-    }
-
-    try {
-        new Intl.DateTimeFormat("en-US", {
-            timeZone: timezone,
-        });
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-function validImageUrl(image) {
-    if (typeof image !== "string" || !image.trim()) {
-        return false;
-    }
-
-    const validLocalImage =
-        /^\/static\/images\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(image) &&
-        !image.includes("..");
-
-    if (validLocalImage) return true;
-
-    if (!/^https?:\/\//i.test(image)) return false;
-
-    try {
-        const parsed = new URL(image);
-
-        return (
-            ["http:", "https:"].includes(parsed.protocol) &&
-            Boolean(parsed.hostname) &&
-            !parsed.username &&
-            !parsed.password
-        );
-    } catch {
-        return false;
-    }
-}
 const eventSchema = new mongoose.Schema({
     title: {
         type: String,
@@ -95,7 +64,11 @@ const eventSchema = new mongoose.Schema({
         required: true,
         validate: {
             validator: function (value) {
-                return validTime(value) && value > this.startTime;
+                return (
+                    validTime(this.startTime) &&
+                    validTime(value) &&
+                    value > this.startTime
+                );
             },
             message: "End time must be after start time.",
         },
@@ -105,7 +78,8 @@ const eventSchema = new mongoose.Schema({
         type: String,
         default: "America/New_York",
         required: true,
-        validate: validTimezone,
+        set: (value) => normalizeTimeZone(value) ?? value,
+        validate: (value) => normalizeTimeZone(value) !== null,
     },
 
     location: {
@@ -124,7 +98,8 @@ const eventSchema = new mongoose.Schema({
         type: String,
         default: "/static/images/event-default.svg",
         required: true,
-        validate: validImageUrl,
+        set: (value) => normalizeEventImage(value) ?? value,
+        validate: (value) => normalizeEventImage(value) !== null,
     },
 
     organizerId: {
@@ -142,9 +117,13 @@ const eventSchema = new mongoose.Schema({
             },
         ],
         default: [],
+        required: true,
         validate: {
             validator: function (ids) {
-                return new Set(ids.map(String)).size === ids.length;
+                return (
+                    Array.isArray(ids) &&
+                    new Set(ids.map(String)).size === ids.length
+                );
             },
             message: "Attendee IDs cannot be duplicated.",
         },
@@ -170,10 +149,13 @@ const eventSchema = new mongoose.Schema({
 });
 
 eventSchema.pre("validate", function () {
-    if (
-        Array.isArray(this.attendeeIds) &&
-        this.attendeeIds.length > this.capacity
-    ) {
+    if (!Array.isArray(this.attendeeIds)) return;
+
+    const guests = this.attendeeIds.filter(
+        (id) => String(id) !== String(this.organizerId)
+    );
+
+    if (guests.length > this.capacity) {
         this.invalidate(
             "capacity",
             "Capacity cannot be less than the number of attendees."

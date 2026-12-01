@@ -1,9 +1,30 @@
 export function serializePublicUser(user) {
-  const { id, name, username, bio, location, imageUrl, interests, profileComplete } = user;
-  return { id, name, username, bio, location, imageUrl, interests, profileComplete };
+    const {
+        id,
+        name,
+        username,
+        bio,
+        location,
+        imageUrl,
+        interests,
+        profileComplete,
+    } = user;
+
+    return {
+        id,
+        name,
+        username,
+        bio,
+        location,
+        imageUrl,
+        interests,
+        profileComplete,
+    };
 }
 
 export function serializeEvent(event) {
+    const organizerId = String(event.organizerId);
+
     return {
         id: String(event._id ?? event.id),
         title: event.title,
@@ -15,8 +36,10 @@ export function serializeEvent(event) {
         location: event.location,
         category: event.category,
         imageUrl: event.imageUrl,
-        organizerId: String(event.organizerId),
-        attendeeIds: event.attendeeIds.map(String),
+        organizerId,
+        attendeeIds: event.attendeeIds
+            .map(String)
+            .filter((id) => id !== organizerId),
         capacity: event.capacity,
         status: event.status,
     };
