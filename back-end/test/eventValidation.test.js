@@ -104,12 +104,17 @@ it("validates string event identifiers", function () {
     expect(validEventId("event-coffee")).to.equal(true);
 
     expect(
+        validEventId("550e8400-e29b-41d4-a716-446655440000")
+    ).to.equal(true);
+
+    expect(
         validEventId("event-550e8400-e29b-41d4-a716-446655440000")
     ).to.equal(true);
 
     expect(validEventId("invalid-id")).to.equal(false);
     expect(validEventId("event-")).to.equal(false);
     expect(validEventId("event-hello world")).to.equal(false);
+    expect(validEventId("507f1f77bcf86cd799439011")).to.equal(false);
     expect(validEventId("")).to.equal(false);
     expect(validEventId(null)).to.equal(false);
     expect(validEventId(123)).to.equal(false);

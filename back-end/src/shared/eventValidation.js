@@ -75,10 +75,17 @@ export function validImageUrl(image) {
 }
 
 export function validEventId(id) {
-    return (
-        typeof id === "string" &&
-        /^event-[a-zA-Z0-9_-]+$/.test(id)
-    );
+    if (typeof id !== "string") {
+        return false;
+    }
+
+    const uuidPattern =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+    const legacyPattern =
+        /^event-[a-zA-Z0-9_-]+$/;
+
+    return uuidPattern.test(id) || legacyPattern.test(id);
 }
 
 export function validateDiscoveryQuery(query) {
