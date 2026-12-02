@@ -1,6 +1,5 @@
 import { expect } from "chai";
 import express from "express";
-import mongoose from "mongoose";
 import request from "supertest";
 import Event from "../src/models/Event.js";
 import eventsRouter from "../src/routes/events.js";
@@ -12,7 +11,7 @@ describe("[Elize] MongoDB Event Discovery", function () {
     const originalFind = Event.find;
     const originalFindById = Event.findById;
 
-    const eventId = new mongoose.Types.ObjectId();
+    const eventId = "event-tennis";
 
     const event = new Event({
         _id: eventId,
@@ -24,7 +23,7 @@ describe("[Elize] MongoDB Event Discovery", function () {
         timezone: "America/New_York",
         location: "Central Park",
         category: "Sports",
-        organizerId: new mongoose.Types.ObjectId(),
+        organizerId: "user-alex",
         attendeeIds: [],
         capacity: 20,
         status: "active",
@@ -64,11 +63,13 @@ describe("[Elize] MongoDB Event Discovery", function () {
         expect(res.body).to.have.length(1);
     });
 
-    it("serializes MongoDB event IDs as strings", async function () {
+    it("preserves string event and organizer IDs", async function () {
         const res = await request(app)
             .get("/api/events");
 
-        expect(res.body[0].id).to.equal(String(eventId));
+        expect(res.status).to.equal(200);
+        expect(res.body[0].id).to.equal(eventId);
+        expect(res.body[0].organizerId).to.equal("user-alex");
     });
 
     it("searches title, location and category", async function () {
@@ -178,12 +179,13 @@ describe("[Elize] MongoDB Event Discovery", function () {
         expect(capturedFilters).to.equal(undefined);
     });
 
-    it("retrieves event details by MongoDB ID", async function () {
+    it("retrieves event details by string ID", async function () {
         const res = await request(app)
             .get(`/api/events/${eventId}`);
 
         expect(res.status).to.equal(200);
-        expect(capturedId).to.equal(String(eventId));
+        expect(capturedId).to.equal(eventId);
+        expect(res.body.id).to.equal(eventId);
         expect(res.body.title).to.equal("Tennis Meetup");
     });
 
