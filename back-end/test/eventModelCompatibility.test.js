@@ -1,5 +1,4 @@
 import { expect } from "chai";
-import mongoose from "mongoose";
 import Event from "../src/models/Event.js";
 import { serializeEvent } from "../src/shared/serializers.js";
 
@@ -14,7 +13,7 @@ describe("[Elize] Event Model Compatibility", function () {
             timezone: "America/New_York",
             location: "Central Park",
             category: "Sports",
-            organizerId: new mongoose.Types.ObjectId(),
+            organizerId: "user-alex",
             attendeeIds: [],
             capacity: 20,
             ...changes,
@@ -54,8 +53,8 @@ describe("[Elize] Event Model Compatibility", function () {
     });
 
     it("does not count the organizer toward guest capacity", async function () {
-        const organizerId = new mongoose.Types.ObjectId();
-        const guestId = new mongoose.Types.ObjectId();
+        const organizerId = "user-alex";
+        const guestId = "user-jordan";
 
         const event = createEvent({
             organizerId,
@@ -69,8 +68,8 @@ describe("[Elize] Event Model Compatibility", function () {
     });
 
     it("excludes the organizer from serialized attendee IDs", function () {
-        const organizerId = new mongoose.Types.ObjectId();
-        const guestId = new mongoose.Types.ObjectId();
+        const organizerId = "user-alex";
+        const guestId = "user-jordan";
 
         const event = createEvent({
             organizerId,
@@ -80,11 +79,9 @@ describe("[Elize] Event Model Compatibility", function () {
         const result = serializeEvent(event);
 
         expect(result.attendeeIds).to.deep.equal([
-            String(guestId),
+            guestId,
         ]);
 
-        expect(result.organizerId).to.equal(
-            String(organizerId)
-        );
+        expect(result.organizerId).to.equal(organizerId);
     });
 });
