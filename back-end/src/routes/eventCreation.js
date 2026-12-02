@@ -1,7 +1,6 @@
 import { Router } from "express";
-import { randomUUID } from "node:crypto";
-import { store } from "../data/store.js";
-import { requireMockUser } from "../middleware/mockIdentity.js";
+import Event from "../models/Event.js";
+import { serializeEvent } from "../shared/serializers.js";
 
 import {
   sendEventError,
@@ -10,7 +9,21 @@ import {
 
 const router = Router();
 
-router.post("/events", requireMockUser, (req, res) => {
+export async function createEvent(req, res, next) {
+    const organizerId = req.currentUser?.id;
+
+    if (
+        typeof organizerId !== "string" ||
+        !organizerId.trim()
+    ) {
+        return sendEventError(
+            res,
+            401,
+            "UNAUTHORIZED",
+            "Authentication is required."
+        );
+    }
+
     const result = validateEventCreation(req.body ?? {});
 
     if (result.error) {
@@ -22,17 +35,30 @@ router.post("/events", requireMockUser, (req, res) => {
         );
     }
 
-    const newEvent = {
-        id: `event-${randomUUID()}`,
-        ...result.data,
-        organizerId: req.currentUser.id,
-        attendeeIds: [],
-        status: "active",
-    };
+    try {
+        const newEvent = await Event.create({
+            ...result.data,
+            organizerId,
+            attendeeIds: [],
+            status: "active",
+        });
 
-    store.events.push(newEvent);
+        return res.status(201).json(
+            serializeEvent(newEvent)
+        );
+    } catch (error) {
+        return next(error);
+    }
+}
 
-    return res.status(201).json(newEvent);
+// Keep creation protected until shared JWT middleware is available.
+router.post("/events", (_req, res) => {
+    return sendEventError(
+        res,
+        401,
+        "UNAUTHORIZED",
+        "Authentication is required."
+    );
 });
 
 export default router;
