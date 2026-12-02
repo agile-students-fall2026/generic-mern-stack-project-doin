@@ -1,0 +1,225 @@
+import { expect } from "chai";
+import express from "express";
+import mongoose from "mongoose";
+import request from "supertest";
+import Event from "../src/models/Event.js";
+import eventsRouter from "../src/routes/events.js";
+
+describe("[Elize] MongoDB Event Discovery", function () {
+    const app = express();
+    app.use("/api/events", eventsRouter);
+
+    const originalFind = Event.find;
+    const originalFindById = Event.findById;
+
+    const eventId = new mongoose.Types.ObjectId();
+
+    const event = new Event({
+        _id: eventId,
+        title: "Tennis Meetup",
+        description: "Play tennis with friends.",
+        date: "2026-12-10",
+        startTime: "15:00",
+        endTime: "17:00",
+        timezone: "America/New_York",
+        location: "Central Park",
+        category: "Sports",
+        organizerId: new mongoose.Types.ObjectId(),
+        attendeeIds: [],
+        capacity: 20,
+        status: "active",
+    });
+
+    let capturedFilters;
+    let capturedId;
+
+    beforeEach(function () {
+        capturedFilters = undefined;
+        capturedId = undefined;
+
+        Event.find = async function (filters) {
+            capturedFilters = filters;
+            return [event];
+        };
+
+        Event.findById = async function (id) {
+            capturedId = id;
+            return event;
+        };
+    });
+
+    afterEach(function () {
+        Event.find = originalFind;
+        Event.findById = originalFindById;
+    });
+
+    it("queries only active events", async function () {
+        const res = await request(app)
+            .get("/api/events");
+
+        expect(res.status).to.equal(200);
+        expect(capturedFilters).to.deep.equal({
+            status: "active",
+        });
+        expect(res.body).to.have.length(1);
+    });
+
+    it("serializes MongoDB event IDs as strings", async function () {
+        const res = await request(app)
+            .get("/api/events");
+
+        expect(res.body[0].id).to.equal(String(eventId));
+    });
+
+    it("searches title, location and category", async function () {
+        const res = await request(app)
+            .get("/api/events")
+            .query({ search: "tennis" });
+
+        expect(res.status).to.equal(200);
+        expect(capturedFilters.$or).to.deep.equal([
+            {
+                title: {
+                    $regex: "tennis",
+                    $options: "i",
+                },
+            },
+            {
+                location: {
+                    $regex: "tennis",
+                    $options: "i",
+                },
+            },
+            {
+                category: {
+                    $regex: "tennis",
+                    $options: "i",
+                },
+            },
+        ]);
+    });
+
+    it("treats special search characters literally", async function () {
+        await request(app)
+            .get("/api/events")
+            .query({ search: ".*" });
+
+        expect(capturedFilters.$or[0].title.$regex)
+            .to.equal("\\.\\*");
+    });
+
+    it("normalizes category aliases", async function () {
+        await request(app)
+            .get("/api/events")
+            .query({ category: "Gaming" });
+
+        expect(capturedFilters.category).to.equal("Games");
+    });
+
+    it("combines category, location and date filters", async function () {
+        const res = await request(app)
+            .get("/api/events")
+            .query({
+                category: "Sports",
+                location: "Central",
+                date: "2026-12-10",
+            });
+
+        expect(res.status).to.equal(200);
+        expect(capturedFilters).to.deep.equal({
+            status: "active",
+            category: "Sports",
+            location: {
+                $regex: "Central",
+                $options: "i",
+            },
+            date: "2026-12-10",
+        });
+    });
+
+    it("returns an empty array for an unsupported category", async function () {
+        const res = await request(app)
+            .get("/api/events")
+            .query({ category: "Unknown" });
+
+        expect(res.status).to.equal(200);
+        expect(res.body).to.deep.equal([]);
+        expect(capturedFilters).to.equal(undefined);
+    });
+
+    it("returns an empty array when no events match", async function () {
+        Event.find = async function () {
+            return [];
+        };
+
+        const res = await request(app)
+            .get("/api/events");
+
+        expect(res.status).to.equal(200);
+        expect(res.body).to.deep.equal([]);
+    });
+
+    it("rejects an invalid date filter", async function () {
+        const res = await request(app)
+            .get("/api/events")
+            .query({ date: "2026-02-30" });
+
+        expect(res.status).to.equal(400);
+        expect(res.body.error.code)
+            .to.equal("VALIDATION_ERROR");
+        expect(capturedFilters).to.equal(undefined);
+    });
+
+    it("rejects repeated search parameters", async function () {
+        const res = await request(app)
+            .get("/api/events?search=tennis&search=music");
+
+        expect(res.status).to.equal(400);
+        expect(capturedFilters).to.equal(undefined);
+    });
+
+    it("retrieves event details by MongoDB ID", async function () {
+        const res = await request(app)
+            .get(`/api/events/${eventId}`);
+
+        expect(res.status).to.equal(200);
+        expect(capturedId).to.equal(String(eventId));
+        expect(res.body.title).to.equal("Tennis Meetup");
+    });
+
+    it("rejects malformed event IDs", async function () {
+        const res = await request(app)
+            .get("/api/events/invalid-id");
+
+        expect(res.status).to.equal(400);
+        expect(capturedId).to.equal(undefined);
+    });
+
+    it("returns 404 for a nonexistent event", async function () {
+        Event.findById = async function () {
+            return null;
+        };
+
+        const res = await request(app)
+            .get(`/api/events/${eventId}`);
+
+        expect(res.status).to.equal(404);
+        expect(res.body.error.code).to.equal("NOT_FOUND");
+    });
+
+    it("preserves the category catalog endpoint", async function () {
+        const res = await request(app)
+            .get("/api/events/categories");
+
+        expect(res.status).to.equal(200);
+        expect(res.body).to.include("Sports");
+    });
+
+    it("preserves the timezone catalog endpoint", async function () {
+        const res = await request(app)
+            .get("/api/events/timezones");
+
+        expect(res.status).to.equal(200);
+        expect(res.body).to.have.property("zones");
+    });
+});
