@@ -11,6 +11,10 @@ import {
   isEventOrganizer,
 } from "../middleware/eventAuthorization.js";
 
+import {
+  serializeEvent,
+} from "../shared/serializers.js";
+
 const router = Router();
 
 function findEvent(req, res) {
@@ -63,15 +67,17 @@ router.patch("/events/:eventId", requireMockUser, (req, res) => {
     if (result.error) {
         return sendEventError(
             res,
-            400,
-            "VALIDATION_ERROR",
+            result.status ?? 400,
+            result.code ?? "VALIDATION_ERROR",
             result.error
         );
     }
 
     Object.assign(event, result.data);
 
-    return res.status(200).json(event);
+    return res.status(200).json(
+        serializeEvent(event)
+    );
 });
 
 // DELETE /api/events/:eventId
@@ -91,7 +97,9 @@ router.delete("/events/:eventId", requireMockUser, (req, res) => {
 
     event.status = "cancelled";
 
-    return res.status(200).json(event);
+    return res.status(200).json(
+        serializeEvent(event)
+    );
 });
 
 export default router;

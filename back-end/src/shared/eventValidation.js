@@ -1,3 +1,6 @@
+import { normalizeEventImage } from "./eventFields.js";
+import { normalizeTimeZone } from "./timeZones.js";
+
 export const eventCategories = [
     "Art",
     "Food",
@@ -39,28 +42,11 @@ export function validTimeRange(startTime, endTime) {
 }
 
 export function validTimezone(timezone) {
-    if (
-        typeof timezone !== "string" ||
-        !timezone.trim()
-    ) {
-        return false;
-    }
-
-    try {
-        new Intl.DateTimeFormat("en-US", {
-            timeZone: timezone,
-        });
-
-        return true;
-    } catch {
-        return false;
-    }
+    return normalizeTimeZone(timezone) !== null;
 }
 
 export function normalizeCategory(category) {
-    if (typeof category !== "string") {
-        return null;
-    }
+    if (typeof category !== "string") return null;
 
     const input = category.trim().toLowerCase();
 
@@ -85,33 +71,7 @@ export function validCapacity(capacity) {
 }
 
 export function validImageUrl(image) {
-    if (
-        typeof image !== "string" ||
-        !image.trim()
-    ) {
-        return false;
-    }
-
-    const validLocalImage =
-        /^\/static\/images\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(image) &&
-        !image.includes("..");
-
-    if (validLocalImage) return true;
-
-    if (!/^https?:\/\//i.test(image)) return false;
-
-    try {
-        const parsed = new URL(image);
-
-        return (
-            ["http:", "https:"].includes(parsed.protocol) &&
-            Boolean(parsed.hostname) &&
-            !parsed.username &&
-            !parsed.password
-        );
-    } catch {
-        return false;
-    }
+    return normalizeEventImage(image) !== null;
 }
 
 export function validEventId(id) {
@@ -150,22 +110,18 @@ export function validateDiscoveryQuery(query) {
     return null;
 }
 
-export function sendEventError(
-    res,
-    status,
-    code,
-    message
-) {
+export function sendEventError(res, status, code, message) {
     return res.status(status).json({
-        error: {
-            code,
-            message,
-        },
+        error: { code, message },
     });
 }
 
 export function validateEventCreation(body) {
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
+    if (
+        !body ||
+        typeof body !== "object" ||
+        Array.isArray(body)
+    ) {
         return { error: "Invalid event data." };
     }
 
@@ -194,7 +150,9 @@ export function validateEventCreation(body) {
 
     for (const [field, value] of Object.entries(required)) {
         if (typeof value !== "string" || !value.trim()) {
-            return { error: `Valid ${field} is required.` };
+            return {
+                error: `Valid ${field} is required.`,
+            };
         }
     }
 
@@ -206,7 +164,9 @@ export function validateEventCreation(body) {
         return { error: "Invalid event time." };
     }
 
-    if (!validTimezone(timezone)) {
+    const timeZone = normalizeTimeZone(timezone);
+
+    if (!timeZone) {
         return { error: "Invalid timezone." };
     }
 
@@ -217,13 +177,14 @@ export function validateEventCreation(body) {
     }
 
     if (!validCapacity(capacity)) {
-        return { error: "Capacity must be a positive integer." };
+        return {
+            error: "Capacity must be a positive integer.",
+        };
     }
 
-    if (
-        typeof imageUrl !== "string" ||
-        !validImageUrl(imageUrl.trim())
-    ) {
+    const image = normalizeEventImage(imageUrl);
+
+    if (image === null) {
         return { error: "Invalid image URL." };
     }
 
@@ -234,11 +195,11 @@ export function validateEventCreation(body) {
             date,
             startTime,
             endTime,
-            timezone: timezone.trim(),
+            timezone: timeZone,
             location: location.trim(),
             category: normalizedCategory,
             capacity,
-            imageUrl: imageUrl.trim(),
+            imageUrl: image,
         },
     };
 }
@@ -264,6 +225,8 @@ export function validateEventUpdate(body, event) {
         "timezone",
         "location",
         "category",
+        "capacity",
+        "imageUrl",
     ];
 
     const changes = {};
@@ -275,17 +238,26 @@ export function validateEventUpdate(body, event) {
             };
         }
 
-        if (typeof value !== "string" || !value.trim()) {
+        if (
+            field !== "capacity" &&
+            field !== "imageUrl" &&
+            (typeof value !== "string" || !value.trim())
+        ) {
             return {
                 error: `Valid ${field} is required.`,
             };
         }
 
-        changes[field] = value.trim();
+        changes[field] =
+            typeof value === "string" ? value.trim() : value;
     }
 
+    const existing = typeof event.toObject === "function"
+        ? event.toObject()
+        : event;
+
     const updated = {
-        ...event,
+        ...existing,
         ...changes,
     };
 
@@ -297,8 +269,40 @@ export function validateEventUpdate(body, event) {
         return { error: "Invalid event time." };
     }
 
-    if (!validTimezone(updated.timezone)) {
+    const timeZone = normalizeTimeZone(updated.timezone);
+
+    if (!timeZone) {
         return { error: "Invalid timezone." };
+    }
+
+    if (Object.hasOwn(changes, "capacity")) {
+        if (!validCapacity(updated.capacity)) {
+            return {
+                error: "Capacity must be a positive integer.",
+            };
+        }
+
+        const guests = existing.attendeeIds.filter(
+            (id) => String(id) !== String(existing.organizerId)
+        );
+
+        if (updated.capacity < guests.length) {
+            return {
+                status: 409,
+                code: "CAPACITY_BELOW_GUEST_COUNT",
+                error: "Capacity cannot be below the current guest count.",
+            };
+        }
+    }
+
+    if (Object.hasOwn(changes, "imageUrl")) {
+        const image = normalizeEventImage(body.imageUrl);
+
+        if (image === null) {
+            return { error: "Invalid image URL." };
+        }
+
+        changes.imageUrl = image;
     }
 
     const normalizedCategory = normalizeCategory(
@@ -309,8 +313,10 @@ export function validateEventUpdate(body, event) {
         return { error: "Invalid event category." };
     }
 
-    if (Object.hasOwn(changes, "category")) {
-        changes.category = normalizedCategory;
+    changes.category = normalizedCategory;
+
+    if (Object.hasOwn(changes, "timezone")) {
+        changes.timezone = timeZone;
     }
 
     return { data: changes };

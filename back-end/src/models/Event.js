@@ -1,14 +1,38 @@
 import mongoose from "mongoose";
+import { normalizeEventImage } from "../shared/eventFields.js";
+import { normalizeTimeZone } from "../shared/timeZones.js";
 
-import {
-    eventCategories,
-    validCapacity,
-    validDate,
-    validImageUrl,
-    validTime,
-    validTimeRange,
-    validTimezone,
-} from "../shared/eventValidation.js";
+const eventCategories = [
+    "Art",
+    "Food",
+    "Games",
+    "Music",
+    "Social",
+    "Sports",
+];
+
+function validDate(date) {
+    if (
+        typeof date !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date)
+    ) {
+        return false;
+    }
+
+    const parsed = new Date(`${date}T00:00:00Z`);
+
+    return (
+        !Number.isNaN(parsed.getTime()) &&
+        parsed.toISOString().slice(0, 10) === date
+    );
+}
+
+function validTime(time) {
+    return (
+        typeof time === "string" &&
+        /^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+    );
+}
 
 const eventSchema = new mongoose.Schema({
     title: {
@@ -40,7 +64,11 @@ const eventSchema = new mongoose.Schema({
         required: true,
         validate: {
             validator: function (value) {
-                return validTimeRange(this.startTime, value);
+                return (
+                    validTime(this.startTime) &&
+                    validTime(value) &&
+                    value > this.startTime
+                );
             },
             message: "End time must be after start time.",
         },
@@ -50,7 +78,8 @@ const eventSchema = new mongoose.Schema({
         type: String,
         default: "America/New_York",
         required: true,
-        validate: validTimezone,
+        set: (value) => normalizeTimeZone(value) ?? value,
+        validate: (value) => normalizeTimeZone(value) !== null,
     },
 
     location: {
@@ -69,7 +98,8 @@ const eventSchema = new mongoose.Schema({
         type: String,
         default: "/static/images/event-default.svg",
         required: true,
-        validate: validImageUrl,
+        set: (value) => normalizeEventImage(value) ?? value,
+        validate: (value) => normalizeEventImage(value) !== null,
     },
 
     organizerId: {
@@ -105,7 +135,7 @@ const eventSchema = new mongoose.Schema({
         required: true,
         min: 1,
         validate: {
-            validator: validCapacity,
+            validator: Number.isInteger,
             message: "Capacity must be a positive integer.",
         },
     },
@@ -119,10 +149,13 @@ const eventSchema = new mongoose.Schema({
 });
 
 eventSchema.pre("validate", function () {
-    if (
-        Array.isArray(this.attendeeIds) &&
-        this.attendeeIds.length > this.capacity
-    ) {
+    if (!Array.isArray(this.attendeeIds)) return;
+
+    const guests = this.attendeeIds.filter(
+        (id) => String(id) !== String(this.organizerId)
+    );
+
+    if (guests.length > this.capacity) {
         this.invalidate(
             "capacity",
             "Capacity cannot be less than the number of attendees."

@@ -2,6 +2,14 @@ import { Router } from "express";
 import { store } from "../data/store.js";
 
 import {
+    serializeEvent,
+} from "../shared/serializers.js";
+
+import {
+    timeZoneCatalog,
+} from "../shared/timeZones.js";
+
+import {
     eventCategories,
     normalizeCategory,
     sendEventError,
@@ -28,7 +36,6 @@ router.get("/", (req, res) => {
         (event) => event.status === "active"
     );
 
-    // Search title, location, and category.
     if (search?.trim()) {
         const term = search.trim().toLowerCase();
 
@@ -39,7 +46,6 @@ router.get("/", (req, res) => {
         );
     }
 
-    // Filter by category.
     if (category?.trim()) {
         const normalizedCategory = normalizeCategory(category);
 
@@ -48,7 +54,6 @@ router.get("/", (req, res) => {
         );
     }
 
-    // Filter by location.
     if (location?.trim()) {
         const term = location.trim().toLowerCase();
 
@@ -57,7 +62,6 @@ router.get("/", (req, res) => {
         );
     }
 
-    // Filter by date.
     if (date?.trim()) {
         const selectedDate = date.trim();
 
@@ -66,15 +70,19 @@ router.get("/", (req, res) => {
         );
     }
 
-    return res.status(200).json(events);
+    return res.status(200).json(
+        events.map(serializeEvent)
+    );
 });
 
-// Get supported event categories.
 router.get("/categories", (_req, res) => {
     return res.json(eventCategories);
 });
 
-// Get details of one event using its ID.
+router.get("/timezones", (_req, res) => {
+    return res.json(timeZoneCatalog);
+});
+
 router.get("/:eventId", (req, res) => {
     const event = store.events.find(
         (item) => item.id === req.params.eventId
@@ -89,7 +97,7 @@ router.get("/:eventId", (req, res) => {
         );
     }
 
-    return res.json(event);
+    return res.json(serializeEvent(event));
 });
 
 export default router;
