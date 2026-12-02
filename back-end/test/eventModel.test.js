@@ -1,9 +1,8 @@
 import { expect } from "chai";
-import mongoose from "mongoose";
 import Event from "../src/models/Event.js";
 import { serializeEvent } from "../src/shared/serializers.js";
 
-describe("Event Model", function () {
+describe("[Elize] Event Model", function () {
     function createEvent(changes = {}) {
         return new Event({
             title: "Tennis Meetup",
@@ -13,7 +12,7 @@ describe("Event Model", function () {
             endTime: "17:00",
             location: "Central Park",
             category: "Sports",
-            organizerId: new mongoose.Types.ObjectId(),
+            organizerId: "user-alex",
             ...changes,
         });
     }
@@ -23,6 +22,46 @@ describe("Event Model", function () {
         await event.validate();
     });
 
+    it("generates a string event ID", function () {
+        const event = createEvent();
+
+        expect(event._id).to.be.a("string");
+        expect(event._id).to.match(/^event-/);
+    });
+
+    it("generates unique event IDs", function () {
+        const first = createEvent();
+        const second = createEvent();
+
+        expect(first._id).not.to.equal(second._id);
+    });
+
+    it("preserves an existing string event ID", async function () {
+        const event = createEvent({
+            _id: "event-tennis",
+        });
+
+        await event.validate();
+
+        expect(event._id).to.equal("event-tennis");
+    });
+
+    it("preserves string organizer and attendee IDs", async function () {
+        const event = createEvent({
+            organizerId: "user-alex",
+            attendeeIds: ["user-jordan", "user-sam"],
+        });
+
+        await event.validate();
+
+        expect(event.organizerId).to.equal("user-alex");
+
+        expect(event.attendeeIds).to.deep.equal([
+            "user-jordan",
+            "user-sam",
+        ]);
+    });
+
     it("sets the correct default values", function () {
         const event = createEvent();
 
@@ -30,6 +69,7 @@ describe("Event Model", function () {
         expect(event.capacity).to.equal(20);
         expect(event.attendeeIds).to.deep.equal([]);
         expect(event.timezone).to.equal("America/New_York");
+
         expect(event.imageUrl).to.equal(
             "/static/images/event-default.svg"
         );
@@ -78,10 +118,8 @@ describe("Event Model", function () {
     });
 
     it("rejects duplicate attendee IDs", async function () {
-        const userId = new mongoose.Types.ObjectId();
-
         const event = createEvent({
-            attendeeIds: [userId, userId],
+            attendeeIds: ["user-jordan", "user-jordan"],
         });
 
         const error = await event.validate().catch((err) => err);
@@ -92,10 +130,7 @@ describe("Event Model", function () {
     it("rejects capacity below existing attendance", async function () {
         const event = createEvent({
             capacity: 1,
-            attendeeIds: [
-                new mongoose.Types.ObjectId(),
-                new mongoose.Types.ObjectId(),
-            ],
+            attendeeIds: ["user-jordan", "user-sam"],
         });
 
         const error = await event.validate().catch((err) => err);
@@ -115,21 +150,20 @@ describe("Event Model", function () {
         expect(error.errors).to.have.property("status");
     });
 
-    it("serializes event IDs as strings", function () {
-        const attendeeId = new mongoose.Types.ObjectId();
-
+    it("serializes string IDs correctly", function () {
         const event = createEvent({
-            attendeeIds: [attendeeId],
+            _id: "event-tennis",
+            organizerId: "user-alex",
+            attendeeIds: ["user-jordan"],
         });
 
         const result = serializeEvent(event);
 
-        expect(result.id).to.equal(String(event._id));
-        expect(result.organizerId).to.equal(
-            String(event.organizerId)
-        );
+        expect(result.id).to.equal("event-tennis");
+        expect(result.organizerId).to.equal("user-alex");
+
         expect(result.attendeeIds).to.deep.equal([
-            String(attendeeId),
+            "user-jordan",
         ]);
 
         expect(result).not.to.have.property("_id");

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { randomUUID } from "node:crypto";
 import { normalizeEventImage } from "../shared/eventFields.js";
 import { normalizeTimeZone } from "../shared/timeZones.js";
 
@@ -35,6 +36,12 @@ function validTime(time) {
 }
 
 const eventSchema = new mongoose.Schema({
+
+    _id: {
+    type: String,
+    required: true,
+    default: () => `event-${randomUUID()}`,
+},
     title: {
         type: String,
         required: true,
@@ -102,32 +109,32 @@ const eventSchema = new mongoose.Schema({
         validate: (value) => normalizeEventImage(value) !== null,
     },
 
-    organizerId: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: "User",
-        required: true,
-    },
+   organizerId: {
+    type: String,
+    ref: "User",
+    required: true,
+},
 
     attendeeIds: {
-        type: [
-            {
-                type: mongoose.Schema.Types.ObjectId,
-                ref: "User",
-                required: true,
-            },
-        ],
-        default: [],
-        required: true,
-        validate: {
-            validator: function (ids) {
-                return (
-                    Array.isArray(ids) &&
-                    new Set(ids.map(String)).size === ids.length
-                );
-            },
-            message: "Attendee IDs cannot be duplicated.",
+    type: [
+        {
+            type: String,
+            ref: "User",
+            required: true,
         },
+    ],
+    default: [],
+    required: true,
+    validate: {
+        validator: function (ids) {
+            return (
+                Array.isArray(ids) &&
+                new Set(ids).size === ids.length
+            );
+        },
+        message: "Attendee IDs cannot be duplicated.",
     },
+},
 
     capacity: {
         type: Number,
