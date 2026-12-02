@@ -89,15 +89,18 @@ describe("[Elize] MongoDB Event Creation", function () {
         expect(res.body.title).to.equal("Tennis Meetup");
     });
 
-    it("generates a string event ID", async function () {
-        const res = await request(app)
-            .post("/api/events")
-            .send(validEvent());
+  it("generates a UUID string event ID", async function () {
+    const res = await request(app)
+        .post("/api/events")
+        .send(validEvent());
 
-        expect(res.status).to.equal(201);
-        expect(res.body.id).to.be.a("string");
-        expect(res.body.id).to.match(/^event-/);
-    });
+    expect(res.status).to.equal(201);
+    expect(res.body.id).to.be.a("string");
+
+    expect(res.body.id).to.match(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    );
+});
 
     it("assigns the organizer from authenticated identity", async function () {
         const res = await request(app)
