@@ -1,5 +1,4 @@
 import { expect } from "chai";
-import mongoose from "mongoose";
 
 import {
     normalizeCategory,
@@ -99,13 +98,22 @@ describe("[Elize] Event Validation and Authorization", function () {
         expect(validImageUrl("https://user:pass@example.com/image.png")).to.equal(false);
     });
 
-    it("validates MongoDB event identifiers", function () {
-        const id = String(new mongoose.Types.ObjectId());
+it("validates string event identifiers", function () {
+    expect(validEventId("event-1")).to.equal(true);
+    expect(validEventId("event-tennis")).to.equal(true);
+    expect(validEventId("event-coffee")).to.equal(true);
 
-        expect(validEventId(id)).to.equal(true);
-        expect(validEventId("invalid-id")).to.equal(false);
-        expect(validEventId(null)).to.equal(false);
-    });
+    expect(
+        validEventId("event-550e8400-e29b-41d4-a716-446655440000")
+    ).to.equal(true);
+
+    expect(validEventId("invalid-id")).to.equal(false);
+    expect(validEventId("event-")).to.equal(false);
+    expect(validEventId("event-hello world")).to.equal(false);
+    expect(validEventId("")).to.equal(false);
+    expect(validEventId(null)).to.equal(false);
+    expect(validEventId(123)).to.equal(false);
+});
 
     it("accepts valid discovery parameters", function () {
         expect(
@@ -219,15 +227,29 @@ describe("[Elize] Event Validation and Authorization", function () {
         ).to.equal(false);
     });
 
-    it("supports MongoDB ObjectId organizer comparisons", function () {
-        const id = new mongoose.Types.ObjectId();
-
-        const event = createEvent({
-            organizerId: id,
-        });
-
-        expect(
-            isEventOrganizer(event, String(id))
-        ).to.equal(true);
+    it("requires matching string organizer identifiers", function () {
+    const event = createEvent({
+        organizerId: "user-alex",
     });
+
+    expect(
+        isEventOrganizer(event, "user-alex")
+    ).to.equal(true);
+
+    expect(
+        isEventOrganizer(event, "user-jordan")
+    ).to.equal(false);
+
+    expect(
+        isEventOrganizer(event, 123)
+    ).to.equal(false);
+
+    expect(
+        isEventOrganizer(event, "")
+    ).to.equal(false);
+
+    expect(
+        isEventOrganizer({ organizerId: 123 }, "123")
+    ).to.equal(false);
+});
 });

@@ -77,7 +77,7 @@ export function validImageUrl(image) {
 export function validEventId(id) {
     return (
         typeof id === "string" &&
-        /^[a-fA-F0-9]{24}$/.test(id)
+        /^event-[a-zA-Z0-9_-]+$/.test(id)
     );
 }
 

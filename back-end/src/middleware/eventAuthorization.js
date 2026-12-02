@@ -1,7 +1,13 @@
 export function isEventOrganizer(event, userId) {
-    if (!event || !event.organizerId || !userId) {
+    if (
+        !event ||
+        typeof event.organizerId !== "string" ||
+        typeof userId !== "string" ||
+        !event.organizerId.trim() ||
+        !userId.trim()
+    ) {
         return false;
     }
 
-    return String(event.organizerId) === String(userId);
+    return event.organizerId === userId;
 }
