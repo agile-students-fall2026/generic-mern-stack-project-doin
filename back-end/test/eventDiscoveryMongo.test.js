@@ -188,7 +188,25 @@ describe("[Elize] MongoDB Event Discovery", function () {
         expect(res.body.id).to.equal(eventId);
         expect(res.body.title).to.equal("Tennis Meetup");
     });
+it("retrieves event details using a UUID", async function () {
+    const uuid = "550e8400-e29b-41d4-a716-446655440000";
 
+    Event.findById = async function (id) {
+        capturedId = id;
+
+        return new Event({
+            ...event.toObject(),
+            _id: uuid,
+        });
+    };
+
+    const res = await request(app)
+        .get(`/api/events/${uuid}`);
+
+    expect(res.status).to.equal(200);
+    expect(capturedId).to.equal(uuid);
+    expect(res.body.id).to.equal(uuid);
+});
     it("rejects malformed event IDs", async function () {
         const res = await request(app)
             .get("/api/events/invalid-id");
