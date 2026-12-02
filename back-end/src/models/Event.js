@@ -37,10 +37,10 @@ function validTime(time) {
 
 const eventSchema = new mongoose.Schema({
 
-    _id: {
+   _id: {
     type: String,
     required: true,
-    default: () => `event-${randomUUID()}`,
+    default: () => randomUUID(),
 },
     title: {
         type: String,
