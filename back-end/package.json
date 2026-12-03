@@ -11,7 +11,9 @@
     "dev": "node --watch src/server.js",
     "test": "mocha",
     "test:coverage": "c8 mocha",
-    "test:coverage:individual": "c8 --reports-dir=coverage/individual mocha"
+    "test:coverage:individual": "c8 --reports-dir=coverage/individual mocha",
+    "test:integration": "mocha --no-config --fail-zero \"test/integration/**/*.test.js\"",
+    "test:integration:coverage": "c8 mocha --no-config --fail-zero \"test/integration/**/*.test.js\""
   },
   "dependencies": {
     "cors": "^2.8.6",
