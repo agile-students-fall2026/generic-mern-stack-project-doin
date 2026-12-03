@@ -2,6 +2,7 @@ import { expect } from "chai";
 import {
   seedCollection,
   seedDevelopmentDatabase,
+  assertSafeDevelopmentDatabase,
 } from "../scripts/seed.js";
 
 describe("[Maurice] Development Seeding", () => {
@@ -35,6 +36,24 @@ describe("[Maurice] Development Seeding", () => {
     ]);
   });
 
+  it("accepts the development database", () => {
+    expect(() =>
+      assertSafeDevelopmentDatabase("doin_dev")
+    ).not.to.throw();
+  });
+
+  it("rejects a production database", () => {
+    expect(() =>
+      assertSafeDevelopmentDatabase("doin_production")
+    ).to.throw("Development seeding requires the doin_dev database");
+  });
+
+  it("rejects a test database", () => {
+    expect(() =>
+      assertSafeDevelopmentDatabase("doin_test")
+    ).to.throw("Development seeding requires the doin_dev database");
+  });
+
   it("does not perform writes for empty fixtures", async () => {
     const Model = {
       updateOne: async () => {
@@ -48,7 +67,13 @@ describe("[Maurice] Development Seeding", () => {
   it("seeds users before events and connection requests", async () => {
     const calls = [];
 
+    const connection = {
+      name: "doin_dev",
+      readyState: 1,
+    };
+
     const createModel = (name) => ({
+      db: connection,
       updateOne: async () => calls.push(name),
     });
 
