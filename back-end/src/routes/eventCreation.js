@@ -19,7 +19,7 @@ export async function createEvent(req, res, next) {
         return sendEventError(
             res,
             401,
-            "UNAUTHORIZED",
+            "AUTH_REQUIRED",
             "Authentication is required."
         );
     }
@@ -51,12 +51,13 @@ export async function createEvent(req, res, next) {
     }
 }
 
-// Keep creation protected until shared JWT middleware is available.
+// Keep creation protected until shared JWT middleware
+// from issue #167 is available.
 router.post("/events", (_req, res) => {
     return sendEventError(
         res,
         401,
-        "UNAUTHORIZED",
+        "AUTH_REQUIRED",
         "Authentication is required."
     );
 });
