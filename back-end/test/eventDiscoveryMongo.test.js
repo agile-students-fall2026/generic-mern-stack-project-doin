@@ -6,7 +6,20 @@ import eventsRouter from "../src/routes/events.js";
 
 describe("[Elize] MongoDB Event Discovery", function () {
     const app = express();
+
+    // Simulate verified identity for isolated tests only.
+    app.use((req, _res, next) => {
+        req.currentUser = {
+            id: "user-alex",
+        };
+
+        next();
+    });
+
     app.use("/api/events", eventsRouter);
+
+    const unauthenticatedApp = express();
+    unauthenticatedApp.use("/api/events", eventsRouter);
 
     const originalFind = Event.find;
     const originalFindById = Event.findById;
@@ -188,25 +201,25 @@ describe("[Elize] MongoDB Event Discovery", function () {
         expect(res.body.id).to.equal(eventId);
         expect(res.body.title).to.equal("Tennis Meetup");
     });
-it("retrieves event details using a UUID", async function () {
-    const uuid = "550e8400-e29b-41d4-a716-446655440000";
+    it("retrieves event details using a UUID", async function () {
+        const uuid = "550e8400-e29b-41d4-a716-446655440000";
 
-    Event.findById = async function (id) {
-        capturedId = id;
+        Event.findById = async function (id) {
+            capturedId = id;
 
-        return new Event({
-            ...event.toObject(),
-            _id: uuid,
-        });
-    };
+            return new Event({
+                ...event.toObject(),
+                _id: uuid,
+            });
+        };
 
-    const res = await request(app)
-        .get(`/api/events/${uuid}`);
+        const res = await request(app)
+            .get(`/api/events/${uuid}`);
 
-    expect(res.status).to.equal(200);
-    expect(capturedId).to.equal(uuid);
-    expect(res.body.id).to.equal(uuid);
-});
+        expect(res.status).to.equal(200);
+        expect(capturedId).to.equal(uuid);
+        expect(res.body.id).to.equal(uuid);
+    });
     it("rejects malformed event IDs", async function () {
         const res = await request(app)
             .get("/api/events/invalid-id");
@@ -241,5 +254,57 @@ it("retrieves event details using a UUID", async function () {
 
         expect(res.status).to.equal(200);
         expect(res.body).to.have.property("zones");
+    });
+
+    it("rejects unauthenticated event discovery", async function () {
+        const res = await request(unauthenticatedApp)
+            .get("/api/events");
+
+        expect(res.status).to.equal(401);
+        expect(res.body.error.code).to.equal("AUTH_REQUIRED");
+        expect(capturedFilters).to.equal(undefined);
+    });
+
+    it("rejects unauthenticated event details", async function () {
+        const res = await request(unauthenticatedApp)
+            .get(`/api/events/${eventId}`);
+
+        expect(res.status).to.equal(401);
+        expect(res.body.error.code).to.equal("AUTH_REQUIRED");
+        expect(capturedId).to.equal(undefined);
+    });
+
+    it("does not trust the legacy Mock-User-Id header", async function () {
+        const res = await request(unauthenticatedApp)
+            .get("/api/events")
+            .set("Mock-User-Id", "user-alex");
+
+        expect(res.status).to.equal(401);
+        expect(res.body.error.code).to.equal("AUTH_REQUIRED");
+        expect(capturedFilters).to.equal(undefined);
+    });
+
+    it("allows unauthenticated access to categories", async function () {
+        const res = await request(unauthenticatedApp)
+            .get("/api/events/categories");
+
+        expect(res.status).to.equal(200);
+        expect(res.body).to.include("Sports");
+    });
+
+    it("allows unauthenticated access to timezones", async function () {
+        const res = await request(unauthenticatedApp)
+            .get("/api/events/timezones");
+
+        expect(res.status).to.equal(200);
+        expect(res.body).to.have.property("zones");
+    });
+
+    it("prevents caching of protected event responses", async function () {
+        const res = await request(app)
+            .get("/api/events");
+
+        expect(res.status).to.equal(200);
+        expect(res.headers["cache-control"]).to.equal("no-store");
     });
 });
