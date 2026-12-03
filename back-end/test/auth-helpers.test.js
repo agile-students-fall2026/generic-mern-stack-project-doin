@@ -9,8 +9,8 @@ describe("[Maurice] Authentication Helpers", () => {
 
   beforeEach(() => {
     process.env.NODE_ENV = "test";
-    process.env.JWT_TEST_SECRET = "a".repeat(64);
-    process.env.TEST_APP_ORIGIN = "http://localhost:5173";
+    process.env.JWT_SECRET = "a".repeat(64);
+    process.env.APP_ALLOWED_ORIGINS = "http://localhost:5173";
   });
 
   afterEach(() => {
@@ -25,17 +25,17 @@ describe("[Maurice] Authentication Helpers", () => {
   });
 
   it("rejects a missing JWT secret", () => {
-    delete process.env.JWT_TEST_SECRET;
+    delete process.env.JWT_SECRET;
 
     expect(() => getTestAuthConfig())
-      .to.throw("JWT_TEST_SECRET");
+      .to.throw("JWT_SECRET");
   });
 
   it("rejects an invalid JWT secret", () => {
-    process.env.JWT_TEST_SECRET = "invalid-secret";
+    process.env.JWT_SECRET = "invalid-secret";
 
     expect(() => getTestAuthConfig())
-      .to.throw("JWT_TEST_SECRET");
+      .to.throw("JWT_SECRET");
   });
 
   it("returns valid authentication configuration", () => {
@@ -76,9 +76,9 @@ describe("[Maurice] Authentication Helpers", () => {
   });
 
   it("rejects a missing test origin", () => {
-    delete process.env.TEST_APP_ORIGIN;
+    delete process.env.APP_ALLOWED_ORIGINS;
 
     expect(() => authenticateRequest({}, {}))
-      .to.throw("TEST_APP_ORIGIN is required");
+      .to.throw("APP_ALLOWED_ORIGINS is required");
   });
 });

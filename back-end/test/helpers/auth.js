@@ -6,10 +6,10 @@ export function getTestAuthConfig() {
     throw new Error("Test authentication requires NODE_ENV=test");
   }
 
-  const secret = process.env.JWT_TEST_SECRET;
+  const secret = process.env.JWT_SECRET;
 
   if (!secret || !/^[a-fA-F0-9]{64}$/.test(secret)) {
-    throw new Error("JWT_TEST_SECRET must contain 64 hexadecimal characters");
+    throw new Error("JWT_SECRET must contain 64 hexadecimal characters");
   }
 
   return {
@@ -20,6 +20,7 @@ export function getTestAuthConfig() {
     lifetime: 604800,
   };
 }
+
 export async function createTestSession(Session, userId) {
   assertTestConnection(Session.db);
   const config = getTestAuthConfig();
@@ -57,10 +58,24 @@ export async function createTestSession(Session, userId) {
   };
 }
 export function authenticateRequest(request, session) {
-  const origin = process.env.TEST_APP_ORIGIN;
+  const origins = (process.env.APP_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map(origin => origin.trim());
+
+  const origin = origins[0];
 
   if (!origin) {
-    throw new Error("TEST_APP_ORIGIN is required");
+    throw new Error("APP_ALLOWED_ORIGINS is required");
+  }
+
+  const url = URL.parse(origin);
+
+  if (
+    !url ||
+    !["http:", "https:"].includes(url.protocol) ||
+    url.origin !== origin
+  ) {
+    throw new Error("Invalid test origin");
   }
 
   return request

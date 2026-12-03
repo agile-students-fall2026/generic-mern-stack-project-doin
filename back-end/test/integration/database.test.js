@@ -4,6 +4,7 @@ import {
   clearTestDatabase,
   disconnectTestDatabase,
   assertTestConnection,
+  getTestDatabaseConfig
 } from "../helpers/database.js";
 
 describe("[Maurice] Database Integration", function () {
@@ -52,7 +53,7 @@ describe("[Maurice] Database Integration", function () {
     expect(connection.readyState).to.equal(1);
 
     expect(connection.name).to.equal(
-      process.env.MONGODB_TEST_DB_NAME
+      getTestDatabaseConfig().databaseName
     );
   });
 

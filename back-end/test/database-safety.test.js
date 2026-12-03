@@ -9,17 +9,25 @@ describe("[Maurice] Database Safety", () => {
 
   beforeEach(() => {
     process.env.NODE_ENV = "test";
-    process.env.MONGODB_TEST_DB_NAME = "doin_test_maurice";
-    process.env.MONGODB_TEST_URI = "mongodb://localhost:27017";
+    process.env.TEST_MONGODB_URI =
+      "mongodb://localhost:27017/doin_test_maurice";
+    process.env.MONGODB_URI =
+      "mongodb://localhost:27017/doin_dev";
   });
 
   afterEach(() => {
     process.env = { ...originalEnv };
   });
 
-  it("accepts a valid test database name", () => {
+  it("accepts a valid individual test database", () => {
     expect(() =>
       assertSafeTestDatabase("doin_test_maurice")
+    ).not.to.throw();
+  });
+
+  it("accepts the standard test database", () => {
+    expect(() =>
+      assertSafeTestDatabase("doin_test")
     ).not.to.throw();
   });
 
@@ -50,17 +58,52 @@ describe("[Maurice] Database Safety", () => {
   });
 
   it("rejects missing test database credentials", () => {
-    delete process.env.MONGODB_TEST_URI;
+    delete process.env.TEST_MONGODB_URI;
 
     expect(() =>
       getTestDatabaseConfig()
-    ).to.throw("MONGODB_TEST_URI is required");
+    ).to.throw("TEST_MONGODB_URI is required");
+  });
+
+  it("rejects a URI without a database name", () => {
+    process.env.TEST_MONGODB_URI =
+      "mongodb://localhost:27017";
+
+    expect(() =>
+      getTestDatabaseConfig()
+    ).to.throw("must explicitly name the test database");
+  });
+
+  it("rejects a test URI targeting development data", () => {
+    process.env.TEST_MONGODB_URI =
+      "mongodb://localhost:27017/doin_dev";
+
+    expect(() =>
+      getTestDatabaseConfig()
+    ).to.throw("Unsafe database");
+  });
+
+  it("rejects identical test and development URIs", () => {
+    process.env.MONGODB_URI =
+      process.env.TEST_MONGODB_URI;
+
+    expect(() =>
+      getTestDatabaseConfig()
+    ).to.throw("Test and development database URIs must differ");
   });
 
   it("returns valid test database configuration", () => {
     expect(getTestDatabaseConfig()).to.deep.equal({
-      uri: "mongodb://localhost:27017",
+      uri: "mongodb://localhost:27017/doin_test_maurice",
       databaseName: "doin_test_maurice",
     });
+  });
+
+  it("extracts the database name from an Atlas URI", () => {
+    process.env.TEST_MONGODB_URI =
+      "mongodb+srv://test.example.invalid/doin_test?retryWrites=true";
+
+    expect(getTestDatabaseConfig().databaseName)
+      .to.equal("doin_test");
   });
 });

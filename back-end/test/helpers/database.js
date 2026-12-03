@@ -4,23 +4,37 @@ export function assertSafeTestDatabase(databaseName) {
     throw new Error("Database testing requires NODE_ENV=test");
   }
 
-  if (!databaseName || !databaseName.startsWith("doin_test_")) {
-    throw new Error("Unsafe database: expected a doin_test_ database");
+  if (!/^doin_test(?:_[a-zA-Z0-9_-]+)?$/.test(databaseName ?? "")) {
+    throw new Error("Unsafe database: expected a doin_test database");
   }
-  
 }
+
 export function getTestDatabaseConfig() {
-  const uri = process.env.MONGODB_TEST_URI;
-  const databaseName = process.env.MONGODB_TEST_DB_NAME;
+  const uri = process.env.TEST_MONGODB_URI;
+
+  if (!uri) {
+    throw new Error("TEST_MONGODB_URI is required");
+  }
+
+  const match = /^mongodb(?:\+srv)?:\/\/[^/?#\s]+\/([a-zA-Z0-9_-]+)(?:\?[^#\s]*)?$/.exec(uri);
+
+  if (!match) {
+    throw new Error("TEST_MONGODB_URI must explicitly name the test database");
+  }
+
+  const databaseName = match[1];
 
   assertSafeTestDatabase(databaseName);
 
-  if (!uri) {
-    throw new Error("MONGODB_TEST_URI is required");
+  if (uri === process.env.MONGODB_URI) {
+    throw new Error("Test and development database URIs must differ");
   }
 
   return { uri, databaseName };
 }
+
+
+
 export async function connectTestDatabase() {
   const { uri, databaseName } = getTestDatabaseConfig();
 
