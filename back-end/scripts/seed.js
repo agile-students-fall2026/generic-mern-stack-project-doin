@@ -2,7 +2,7 @@ import {
   getUserFixtures,
   getEventFixtures,
   getConnectionRequestFixtures,
-} from "../test/helpers/fixtures.js";
+} from "../src/data/databaseFixtures.js";
 export function assertSafeDevelopmentDatabase(databaseName) {
   if (process.env.NODE_ENV !== "development") {
     throw new Error("Development seeding requires NODE_ENV=development");

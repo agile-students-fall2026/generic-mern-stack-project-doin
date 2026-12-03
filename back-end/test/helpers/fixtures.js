@@ -1,31 +1,27 @@
-import { seeds } from "../../src/data/seeds.js";
 import { assertTestConnection } from "./database.js";
 
-export function toDatabaseDocument(record) {
-  const { id, ...fields } = structuredClone(record);
+import {
+  getUserFixtures,
+  getEventFixtures,
+  getConnectionRequestFixtures,
+} from "../../src/data/databaseFixtures.js";
 
-  return {
-    _id: id,
-    ...fields,
-  };
-}
+export {
+  toDatabaseDocument,
+  getUserFixtures,
+  getEventFixtures,
+  getConnectionRequestFixtures,
+} from "../../src/data/databaseFixtures.js";
 
-export function getUserFixtures() {
-  return seeds.users.map(toDatabaseDocument);
-}
-
-export function getEventFixtures() {
-  return seeds.events.map(toDatabaseDocument);
-}
-
-export function getConnectionRequestFixtures() {
-  return seeds.connectionRequests.map(toDatabaseDocument);
-}
 export async function seedTestDatabase({
   User,
   Event,
   ConnectionRequest,
 }) {
+  assertTestConnection(User.db);
+  assertTestConnection(Event.db);
+  assertTestConnection(ConnectionRequest.db);
+
   await User.insertMany(getUserFixtures());
   await Event.insertMany(getEventFixtures());
 

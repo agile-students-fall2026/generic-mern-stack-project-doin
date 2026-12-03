@@ -39,6 +39,10 @@ All tests belong in the `test/` directory.
 
 Name test files based on their features:
 
+- `test/*.test.js` — Unit tests.
+- `test/integration/*.test.js` — Database-backed integration tests.
+- `test/helpers/` — Shared testing utilities.
+
 - health.test.js
 - auth.test.js
 - profiles.test.js
@@ -94,7 +98,9 @@ Do not create separate shared stores for different features.
 
 Use Supertest to make requests directly to Express.
 
-For endpoints requiring a current user, include the Mock-User-Id header.
+Legacy Sprint 2 tests use the Mock-User-Id header.
+New Sprint 3 database-backed tests use JWT authentication
+cookies and persistent session records.
 
 Check HTTP status codes and JSON responses.
 
@@ -196,3 +202,116 @@ Run the standalone event formatter checks with `node front-end/test/event-format
 - Test successful requests and common error cases.
 - Run all tests before submitting a pull request.
 - Coordinate changes to shared testing configuration.
+
+## Sprint 3 — Database Testing and Seeding
+
+### Database Isolation
+
+Database-backed tests use an isolated MongoDB Atlas test database. Test data must never be stored in the shared development database.
+
+The testing infrastructure enforces the following safeguards:
+
+- `NODE_ENV` must be set to `test`.
+- `TEST_MONGODB_URI` must explicitly identify a test database.
+- Test database names must be `doin_test` or begin with `doin_test_`.
+- Test and development connection URIs must differ.
+- Cleanup requires a verified connection established through the test database helper.
+
+Atlas test credentials must be restricted to the designated
+test database. This permission restriction must be configured
+and verified in MongoDB Atlas before running integration tests.
+
+Developers should use individually assigned test databases to avoid interfering with one another's tests.
+
+### Environment Configuration
+
+Configure the following environment variables in a private test environment:
+
+| Variable | Purpose |
+|---|---|
+| `NODE_ENV` | Set to `test` |
+| `TEST_MONGODB_URI` | Isolated MongoDB Atlas test connection |
+| `JWT_SECRET` | Independent 64-character hexadecimal test signing secret |
+| `APP_ALLOWED_ORIGINS` | Approved origins for API requests |
+
+Never commit database credentials, connection strings containing credentials, or JWT secrets.
+
+### Testing Commands
+
+Run the existing unit tests:
+
+`npm test`
+
+Run unit tests with coverage:
+
+`npm run test:coverage`
+
+Run individual developer coverage:
+
+`npm run test:coverage:individual -- --grep '\[Maurice\]'`
+
+Run database integration tests after configuring the isolated test environment:
+
+`npm run test:integration`
+
+Run database integration tests with coverage:
+
+`npm run test:integration:coverage`
+
+The integration tests are separated from ordinary unit tests because they require an active database connection. All testing commands preserve the fail-zero requirement.
+
+### Database Helpers
+
+Located in `test/helpers/database.js`:
+
+- `connectTestDatabase()` — Establishes and verifies a test database connection.
+- `clearTestDatabase()` — Removes documents from registered test collections while preserving indexes.
+- `disconnectTestDatabase()` — Closes the database connection.
+- `assertTestConnection()` — Verifies that a model uses the approved test connection.
+
+Database-backed test suites should connect before testing, clear test data between tests, and disconnect after testing.
+
+### Shared Fixtures
+
+Canonical seed data is maintained in `src/data/seeds.js`.
+
+The shared fixture functions in `src/data/databaseFixtures.js` convert existing records into MongoDB documents while preserving their string IDs.
+
+Available functions:
+
+- `toDatabaseDocument()`
+- `getUserFixtures()`
+- `getEventFixtures()`
+- `getConnectionRequestFixtures()`
+
+The `seedTestDatabase()` helper in `test/helpers/fixtures.js` populates an empty test database using the supplied Mongoose models.
+
+Fixture functions return independent copies of the original seed data.
+
+### Authenticated API Testing
+
+Authentication helpers are located in `test/helpers/auth.js`.
+
+- `getTestAuthConfig()` — Validates test authentication configuration.
+- `createTestSession(Session, userId)` — Generates a signed JWT and its corresponding database session.
+- `authenticateRequest(request, session)` — Attaches the authentication cookie and approved Origin header to a Supertest request.
+
+Authenticated tests require an existing eligible test user. Canonical seed users do not have login credentials.
+
+### Development Seeding
+
+The development seeding infrastructure uses MongoDB upserts with `$setOnInsert` to insert missing records without overwriting existing data.
+
+The intended development seed command is:
+
+`npm run seed`
+
+Development seeding must not run automatically during normal server startup. Authentication sessions are never seeded.
+
+The executable seed command remains pending integration with the shared database connection and Mongoose models.
+
+### Integration Status
+
+The initial database safety, fixture, development seeding, and authentication helper unit tests are implemented.
+
+Live Atlas connectivity, database cleanup, persistent seeding, and JWT session integration must be verified before the database testing infrastructure is considered complete.
