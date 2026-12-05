@@ -1,26 +1,15 @@
 import mongoose from "mongoose";
 import { randomUUID } from "node:crypto";
+import { interestValues } from "../shared/validation.js";
 
 // The User model from the shared database architecture
 // (docs/database-architecture.md, section 4). It stores exactly the
 // Sprint 2 record, so the public response shape does not change.
 
-// The canonical interest list from the shared architecture (#91). The
-// routes validate against the same list through the shared validation
-// helpers; the schema enum is the database backstop (sections 6 and
-// 10 of the architecture).
-const interestValues = [
-  "Coffee",
-  "Running",
-  "Art",
-  "Movies",
-  "Food",
-  "Music",
-  "Study",
-  "Games",
-  "Sports",
-  "Hiking",
-];
+// The canonical interest list comes from the shared validation
+// helpers (#91, #174). The routes validate against the same list;
+// the schema enum is the database backstop (sections 6 and 10 of
+// the architecture).
 
 // Login credentials live in a subdocument that only registered users
 // carry. Seed users have none and cannot log in. The subdocument is
