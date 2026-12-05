@@ -13,8 +13,9 @@
     "test:coverage": "c8 mocha",
     "test:coverage:individual": "c8 --reports-dir=coverage/individual mocha"
   },
-  "dependencies": {
+    "dependencies": {
     "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "mongoose": "^9.13.1"
   },
