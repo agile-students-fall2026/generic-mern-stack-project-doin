@@ -1,16 +1,10 @@
 import mongoose from "mongoose";
 import { randomUUID } from "node:crypto";
+import { seeds } from "../data/seeds.js";
 import { normalizeEventImage } from "../shared/eventFields.js";
 import { normalizeTimeZone } from "../shared/timeZones.js";
 
-const eventCategories = [
-    "Art",
-    "Food",
-    "Games",
-    "Music",
-    "Social",
-    "Sports",
-];
+const eventCategories = seeds.categories;
 
 function validDate(date) {
     if (
@@ -155,20 +149,37 @@ const eventSchema = new mongoose.Schema({
     },
 });
 
+
 eventSchema.pre("validate", function () {
     if (!Array.isArray(this.attendeeIds)) return;
 
-    const guests = this.attendeeIds.filter(
-        (id) => String(id) !== String(this.organizerId)
-    );
+    if (this.attendeeIds.some(
+        (id) => String(id) === String(this.organizerId)
+    )) {
+        this.invalidate(
+            "attendeeIds",
+            "The organizer cannot be included in attendeeIds."
+        );
+    }
 
-    if (guests.length > this.capacity) {
+    if (this.attendeeIds.length > this.capacity) {
         this.invalidate(
             "capacity",
             "Capacity cannot be less than the number of attendees."
         );
     }
 });
+
+
+eventSchema.set("toJSON", {
+    transform: (_doc, ret) => {
+        ret.id = ret._id;
+        delete ret._id;
+        delete ret.__v;
+        return ret;
+    },
+});
+
 
 eventSchema.index({ status: 1, date: 1 });
 eventSchema.index({ status: 1, category: 1, date: 1 });
