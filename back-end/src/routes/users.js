@@ -3,8 +3,7 @@ import { store } from "../data/store.js";
 import { requireMockUser } from "../middleware/mockIdentity.js";
 import User from "../models/User.js";
 import { serializePublicUser } from "../shared/serializers.js";
-import { normalizeProfileImage } from "../shared/profileImage.js";
-import { normalizeInterests } from "../shared/validation.js";
+import { parseInterestFilter, validateProfileFields } from "../shared/validation.js";
 
 import { guestIds } from "../shared/eventFields.js";
 
@@ -35,69 +34,15 @@ async function usernameTaken(res, username, ownId) {
   return true;
 }
 
-// Reads the profile fields a request may set. Returns an object with the
-// fields to save, or null after sending a 400 response. Setup requires a
-// username, editing does not.
+// Reads the profile fields a request may set through the shared
+// validator (#174). Returns an object with the fields to save, or
+// null after sending a 400 response. Setup requires a username,
+// editing does not.
 function readProfileFields(req, res, { usernameRequired }) {
-  const body = req.body ?? {};
-  if (typeof body !== "object" || Array.isArray(body)) {
-    invalidInput(res, "Please send the profile fields as an object.");
+  const { fields, message } = validateProfileFields(req.body, { usernameRequired });
+  if (message) {
+    invalidInput(res, message);
     return null;
-  }
-  const { username, name, bio, location, imageUrl, interests } = body;
-  const fields = {};
-
-  if (username !== undefined || usernameRequired) {
-    const cleaned = typeof username === "string" ? username.trim() : "";
-    if (!cleaned) {
-      invalidInput(res, "Please choose a username.");
-      return null;
-    }
-    fields.username = cleaned;
-  }
-  if (name !== undefined) {
-    const cleaned = typeof name === "string" ? name.trim() : "";
-    if (!cleaned) {
-      invalidInput(res, "Please enter your full name.");
-      return null;
-    }
-    fields.name = cleaned;
-  }
-  if (bio !== undefined) {
-    if (typeof bio !== "string") {
-      invalidInput(res, "Profile fields must be text.");
-      return null;
-    }
-    fields.bio = bio.trim();
-  }
-  if (location !== undefined) {
-    if (typeof location !== "string") {
-      invalidInput(res, "Profile fields must be text.");
-      return null;
-    }
-    fields.location = location.trim();
-  }
-  if (imageUrl !== undefined) {
-    if (typeof imageUrl !== "string") {
-      invalidInput(res, "Profile fields must be text.");
-      return null;
-    }
-    const image = normalizeProfileImage(imageUrl);
-    if (image === null) {
-      invalidInput(res, "Choose a valid profile image or use an HTTP(S) or local image URL.");
-      return null;
-    }
-    fields.imageUrl = image;
-  }
-  if (interests !== undefined) {
-    // The shared helper from #94 checks the value against the shared
-    // catalog in the store and returns the canonical list, or null.
-    const cleaned = normalizeInterests(interests);
-    if (!cleaned) {
-      invalidInput(res, "Please choose interests from the shared list.");
-      return null;
-    }
-    fields.interests = cleaned;
   }
   return fields;
 }
@@ -106,44 +51,26 @@ router.get("/me", requireMockUser, (req, res) => {
   res.set("Cache-Control", "no-store").json(serializePublicUser(req.currentUser));
 });
 
-// Reads the interest filter from the query string. The filter may be
-// given once, repeated, or separated by commas, and a person must have
-// every selected interest to match. The values are checked against the
-// shared interest list by normalizeInterests, which also accepts the
-// two older spellings from #91. Returns the canonical list, or null
-// when any value is not on the shared list.
-function readInterestFilter(query) {
-  if (query === undefined) return [];
-  const values = Array.isArray(query) ? query : [query];
-  const parts = [];
-  for (const value of values) {
-    if (typeof value !== "string") return null;
-    for (const part of value.split(",")) {
-      if (part.trim()) parts.push(part);
-    }
-  }
-  return normalizeInterests(parts);
-}
-
 // Treats search text as literal text when it becomes a database
 // pattern, so characters with a pattern meaning match themselves.
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// Discover people (#99), with search and interest filtering (#100). Only
-// complete profiles can be discovered, and a signed in user never sees
-// their own profile in the list. The search text matches part of a name
-// or username without worrying about capital letters, and no match
-// simply returns an empty list. The filters are built as one MongoDB
-// query through the User model (#172), with the same meaning the
-// in-memory filters had.
+// Discover people (#99), with search and interest filtering (#100).
+// Only complete profiles can be discovered, and a signed in user
+// never sees their own profile in the list. The search text matches
+// part of a name or username without worrying about capital letters,
+// and no match simply returns an empty list. The filters are built
+// as one MongoDB query through the User model (#172), with the same
+// meaning the in-memory filters had. The query parameters are
+// checked by the shared validators before the query is built (#174).
 router.get("/", async (req, res) => {
   const { search, interest } = req.query;
   if (search !== undefined && typeof search !== "string") {
     return invalidInput(res, "Search must be text.");
   }
-  const selected = readInterestFilter(interest);
+  const selected = parseInterestFilter(interest);
   if (!selected) {
     return invalidInput(res, "Please choose interests from the shared list.");
   }
