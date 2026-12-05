@@ -172,4 +172,27 @@ it("generates a string event ID", function () {
         expect(result).not.to.have.property("_id");
         expect(result).not.to.have.property("__v");
     });
+
+    it("converts _id to id using the schema toJSON transformation", function () {
+        const event = createEvent({
+            _id: "event-tennis",
+        });
+
+        const result = event.toJSON();
+
+        expect(result.id).to.equal("event-tennis");
+        expect(result).not.to.have.property("_id");
+    });
+
+    it("removes the MongoDB version key from JSON", function () {
+        const event = createEvent({
+            _id: "event-tennis",
+            __v: 0,
+        });
+
+        const result = event.toJSON();
+
+        expect(result).not.to.have.property("__v");
+    });
+
 });
