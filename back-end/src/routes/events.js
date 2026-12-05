@@ -1,122 +1,147 @@
-
 import { Router } from "express";
-import { store } from "../data/store.js";
-import { serializeEvent } from "../shared/eventFields.js";
-import { timeZoneCatalog } from "../shared/timeZones.js";
+import Event from "../models/Event.js";
+
+import {
+    serializeEvent,
+} from "../shared/serializers.js";
+
+import {
+    timeZoneCatalog,
+} from "../shared/timeZones.js";
+
+import {
+    eventCategories,
+    normalizeCategory,
+    sendEventError,
+    validateDiscoveryQuery,
+    validEventId,
+} from "../shared/eventValidation.js";
 
 const router = Router();
 
+// Treat user search input as literal text.
+function escapeRegex(value) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
-router.get("/", (req, res) => {
+// GET /api/events
+router.get("/", async (req, res, next) => {
     const { search, category, location, date } = req.query;
 
-    // Reject repeated parameters and non-string values.
-    const filters = { search, category, location, date };
+    const error = validateDiscoveryQuery(req.query);
 
-    for (const [name, value] of Object.entries(filters)) {
-        if (value !== undefined && typeof value !== "string") {
-            return res.status(400).json({
-                error: {
-                    code: "VALIDATION_ERROR",
-                    message: `Invalid ${name} filter.`,
-                },
-            });
-        }
-    }
-
-    let events = store.events.filter(
-        (event) => event.status === "active"
-    );
-
-    // Search title, location, and category.
-    if (search?.trim()) {
-        const term = search.trim().toLowerCase();
-
-        events = events.filter((event) =>
-            [event.title, event.location, event.category].some(
-                (value) => value.toLowerCase().includes(term)
-            )
+    if (error) {
+        return sendEventError(
+            res,
+            400,
+            "VALIDATION_ERROR",
+            error
         );
     }
 
-    // Filter by category, including supported aliases.
-    if (category?.trim()) {
-        const input = category.trim().toLowerCase();
-
-        const aliases = {
-            arts: "art",
-            gaming: "games",
+    try {
+        const filters = {
+            status: "active",
         };
 
-        const normalizedCategory = aliases[input] ?? input;
+        if (search?.trim()) {
+            const term = escapeRegex(search.trim());
 
-        events = events.filter(
-            (event) =>
-                event.category.toLowerCase() === normalizedCategory
-        );
-    }
-
-    // Filter by location.
-    if (location?.trim()) {
-        const term = location.trim().toLowerCase();
-
-        events = events.filter((event) =>
-            event.location.toLowerCase().includes(term)
-        );
-    }
-
-    // Filter by event date.
-    if (date?.trim()) {
-        const selectedDate = date.trim();
-
-        const validFormat = /^\d{4}-\d{2}-\d{2}$/.test(selectedDate);
-        const parsedDate = new Date(`${selectedDate}T00:00:00Z`);
-
-        const validDate =
-            validFormat &&
-            !Number.isNaN(parsedDate.getTime()) &&
-            parsedDate.toISOString().slice(0, 10) === selectedDate;
-
-        if (!validDate) {
-            return res.status(400).json({
-                error: {
-                    code: "VALIDATION_ERROR",
-                    message: "Invalid date filter.",
+            filters.$or = [
+                {
+                    title: {
+                        $regex: term,
+                        $options: "i",
+                    },
                 },
-            });
+                {
+                    location: {
+                        $regex: term,
+                        $options: "i",
+                    },
+                },
+                {
+                    category: {
+                        $regex: term,
+                        $options: "i",
+                    },
+                },
+            ];
         }
 
-        events = events.filter(
-            (event) => event.date === selectedDate
+        if (category?.trim()) {
+            const normalizedCategory =
+                normalizeCategory(category);
+
+            if (!normalizedCategory) {
+                return res.status(200).json([]);
+            }
+
+            filters.category = normalizedCategory;
+        }
+
+        if (location?.trim()) {
+            filters.location = {
+                $regex: escapeRegex(location.trim()),
+                $options: "i",
+            };
+        }
+
+        if (date?.trim()) {
+            filters.date = date.trim();
+        }
+
+        const events = await Event.find(filters);
+
+        return res.status(200).json(
+            events.map(serializeEvent)
+        );
+    } catch (error) {
+        return next(error);
+    }
+});
+
+// GET /api/events/categories
+router.get("/categories", (_req, res) => {
+    return res.json(eventCategories);
+});
+
+// GET /api/events/timezones
+router.get("/timezones", (_req, res) => {
+    return res.json(timeZoneCatalog);
+});
+
+// GET /api/events/:eventId
+router.get("/:eventId", async (req, res, next) => {
+    const { eventId } = req.params;
+
+    if (!validEventId(eventId)) {
+        return sendEventError(
+            res,
+            400,
+            "VALIDATION_ERROR",
+            "Invalid event ID."
         );
     }
 
-    return res.status(200).json(events.map(serializeEvent));
-});
+    try {
+        const event = await Event.findById(eventId);
 
+        if (!event) {
+            return sendEventError(
+                res,
+                404,
+                "NOT_FOUND",
+                "Event not found."
+            );
+        }
 
-// Get details of one event using its ID.
-
-router.get("/categories", (_req, res) => {
-    res.json(store.categories);
-});
-router.get("/timezones", (_req, res) => res.json(timeZoneCatalog));
-
-router.get("/:eventId", (req, res) => {
-    const event = store.events.find(
-        (item) => item.id === req.params.eventId,
-    );
-
-    if (!event) {
-        return res.status(404).json({
-            error: {
-                code: "NOT_FOUND",
-                message: "Event not found.",
-            },
-        });
+        return res.status(200).json(
+            serializeEvent(event)
+        );
+    } catch (error) {
+        return next(error);
     }
-
-    res.json(serializeEvent(event));
 });
 
 export default router;
