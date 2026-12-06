@@ -96,11 +96,18 @@ Do not create separate shared stores for different features.
 
 ## API Testing
 
-Use Supertest to make requests directly to Express.
+Use Supertest to make requests directly to Express. Send a trusted
+`Origin` configured through `createApp({ config })` for unsafe requests.
 
-Legacy Sprint 2 tests use the Mock-User-Id header.
-New Sprint 3 database-backed tests use JWT authentication
-cookies and persistent session records.
+For migrated routes such as `GET /api/users/me`, send the JWT session
+cookie. Legacy Sprint 2 feature tests still use `Mock-User-Id` on
+routes awaiting migration.
+
+New Sprint 3 database-backed tests use JWT authentication cookies
+and persistent session records.
+
+The focused #167 tests use test-only signing keys and mock database
+operations. Atlas transaction checks require an isolated test database.
 
 Check HTTP status codes and JSON responses.
 
