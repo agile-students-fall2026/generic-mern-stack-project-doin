@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { store } from "../data/store.js";
 import { requireMockUser } from "../middleware/mockIdentity.js";
+import { requireAuth } from "../middleware/requireAuth.js";
+import User from "../models/User.js";
 import { serializePublicUser } from "../shared/serializers.js";
 import { normalizeProfileImage } from "../shared/profileImage.js";
 import { normalizeInterests } from "../shared/validation.js";
@@ -17,20 +19,21 @@ function userNotFound(res) {
   return res.status(404).json({ error: { code: "NOT_FOUND", message: "User not found." } });
 }
 
-function usernameTaken(res, username, ownId) {
-  const wanted = username.toLowerCase();
-  const taken = store.users.some(
-    (user) => user.id !== ownId && (user.username ?? "").toLowerCase() === wanted,
-  );
-  if (!taken) return false;
-  res.status(409).json({
+function usernameConflict(res) {
+  return res.status(409).json({
     error: { code: "DUPLICATE_USERNAME", message: "That username is already taken." },
   });
-  return true;
 }
 
-function findUser(userId) {
-  return store.users.find(({ id }) => id === userId);
+// Usernames are unique without regard to letter case, the same rule
+// the database index enforces. The lookup runs with a case insensitive
+// collation so the route answers with the shared 409 response instead
+// of failing on the index.
+async function usernameTaken(res, username, ownId) {
+  const existing = await User.findOne({ username }).collation({ locale: "en", strength: 2 });
+  if (!existing || existing.id === ownId) return false;
+  usernameConflict(res);
+  return true;
 }
 
 // Reads the profile fields a request may set. Returns an object with the
@@ -88,8 +91,6 @@ function readProfileFields(req, res, { usernameRequired }) {
     fields.imageUrl = image;
   }
   if (interests !== undefined) {
-    // The shared helper from #94 checks the value against the shared
-    // catalog in the store and returns the canonical list, or null.
     const cleaned = normalizeInterests(interests);
     if (!cleaned) {
       invalidInput(res, "Please choose interests from the shared list.");
@@ -100,8 +101,8 @@ function readProfileFields(req, res, { usernameRequired }) {
   return fields;
 }
 
-router.get("/me", requireMockUser, (req, res) => {
-  res.set("Cache-Control", "no-store").json(serializePublicUser(req.currentUser));
+router.get("/me", requireAuth, (req, res) => {
+  res.json(req.currentUser);
 });
 
 // Reads the interest filter from the query string. The filter may be
@@ -152,6 +153,9 @@ router.get("/", (req, res) => {
   return res.json(people);
 });
 
+// The profile statistics count connections and events. Those records
+// still live in the in-memory store until their own integration tasks
+// move them to MongoDB, so the counts keep reading the store for now.
 function profileStats(userId) {
   const connections = new Set();
   for (const request of store.connectionRequests) {
@@ -168,9 +172,10 @@ function profileStats(userId) {
   };
 }
 
-// Profile retrieval (#98), shared with person details (#99).
-router.get("/:userId", (req, res) => {
-  const user = findUser(req.params.userId);
+// Profile retrieval (#98), shared with person details (#99). The user
+// record comes from MongoDB through the User model (#171).
+router.get("/:userId", async (req, res) => {
+  const user = await User.findById(req.params.userId);
   if (!user) return userNotFound(res);
   const profile = serializePublicUser(user);
   if (user.profileComplete) profile.stats = profileStats(user.id);
@@ -179,8 +184,8 @@ router.get("/:userId", (req, res) => {
 
 // Update a profile (#98). The acting user comes from the header, so a
 // profile can only be updated by its owner.
-router.patch("/:userId", requireMockUser, (req, res) => {
-  const user = findUser(req.params.userId);
+router.patch("/:userId", requireMockUser, async (req, res) => {
+  const user = await User.findById(req.params.userId);
   if (!user) return userNotFound(res);
   if (user.id !== req.currentUser.id) {
     return res.status(403).json({
@@ -189,8 +194,9 @@ router.patch("/:userId", requireMockUser, (req, res) => {
   }
   const fields = readProfileFields(req, res, { usernameRequired: false });
   if (!fields) return undefined;
-  if (fields.username && usernameTaken(res, fields.username, user.id)) return undefined;
+  if (fields.username && (await usernameTaken(res, fields.username, user.id))) return undefined;
   Object.assign(user, fields);
+  await user.save();
   return res.json(serializePublicUser(user));
 });
 
@@ -198,13 +204,21 @@ router.patch("/:userId", requireMockUser, (req, res) => {
 // defined here with the other user routes and mounted at /api/profiles.
 const profilesRouter = Router();
 
-profilesRouter.post("/", requireMockUser, (req, res) => {
-  const user = req.currentUser;
+profilesRouter.post("/", requireAuth, async (req, res) => {
+  const user = await User.findById(req.currentUser.id);
+  if (!user) return userNotFound(res);
   const fields = readProfileFields(req, res, { usernameRequired: true });
   if (!fields) return undefined;
-  if (fields.username && usernameTaken(res, fields.username, user.id)) return undefined;
+  if (fields.username && (await usernameTaken(res, fields.username, user.id))) return undefined;
   Object.assign(user, fields);
   user.profileComplete = true;
+  try {
+    // Hydrated defaults must not overwrite fields omitted from the request.
+    await user.save({ pathsToSave: [...Object.keys(fields), "profileComplete"] });
+  } catch (error) {
+    if (error.code === 11000 && error.keyPattern?.username === 1) return usernameConflict(res);
+    throw error;
+  }
   return res.json(serializePublicUser(user));
 });
 

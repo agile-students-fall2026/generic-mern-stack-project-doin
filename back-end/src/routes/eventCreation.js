@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { store } from "../data/store.js";
-import { requireMockUser } from "../middleware/mockIdentity.js";
+import { requireAuth } from "../middleware/requireAuth.js";
 
 import {
   sendEventError,
@@ -10,7 +10,7 @@ import {
 
 const router = Router();
 
-router.post("/events", requireMockUser, (req, res) => {
+router.post("/events", requireAuth, (req, res) => {
     const result = validateEventCreation(req.body ?? {});
 
     if (result.error) {

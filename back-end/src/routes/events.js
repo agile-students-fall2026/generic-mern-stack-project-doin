@@ -14,6 +14,7 @@ import {
     normalizeCategory,
     sendEventError,
     validateDiscoveryQuery,
+    validEventId,
 } from "../shared/eventValidation.js";
 
 const router = Router();
@@ -84,6 +85,15 @@ router.get("/timezones", (_req, res) => {
 });
 
 router.get("/:eventId", (req, res) => {
+    if (!validEventId(req.params.eventId)) {
+        return sendEventError(
+            res,
+            400,
+            "VALIDATION_ERROR",
+            "Invalid event ID."
+        );
+    }
+
     const event = store.events.find(
         (item) => item.id === req.params.eventId
     );
