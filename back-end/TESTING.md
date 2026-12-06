@@ -158,6 +158,30 @@ Tests cover successful participation, cancelled events, capacity restrictions, h
 
 Live database concurrency and persistence verification remain part of isolated database integration testing through #164 and #187.
 
+## MongoDB My Events API (#184)
+
+My Events retrieves active events directly from the shared Event model using verified JWT authentication.
+
+The endpoint supports joined, hosting, and unfiltered results while enforcing private resource ownership and excluding cancelled events.
+
+The API tests reuse test/helpers/participationDb.js to exercise authentication, database query construction, event serialization, and participation consistency.
+
+Run the focused tests:
+
+```bash
+npm test -- --grep '\[Maurice\] MongoDB My Events API'
+```
+
+Run all MongoDB participation tests:
+
+```bash
+npm test -- --grep '\[Maurice\] MongoDB (RSVP|My Events) API'
+```
+
+Tests cover event filters, ownership restrictions, invalid identifiers, authentication, cancelled events, empty results, and consistency following RSVP and leave operations.
+
+Live database persistence, event management integration, and frontend compatibility remain part of final integration testing.
+
 ## Code Coverage
 
 We use c8 to measure back-end code coverage.

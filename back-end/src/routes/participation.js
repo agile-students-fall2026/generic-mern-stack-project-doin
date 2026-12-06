@@ -1,18 +1,15 @@
 import { Router } from "express";
+
 import Event from "../models/Event.js";
+import User from "../models/User.js";
 
 import { requireAuth } from "../middleware/requireAuth.js";
 
-import { authorizeGuestParticipation,} from "../middleware/participationAuthorization.js";
+import {authorizeGuestParticipation,authorizeOwner,} from "../middleware/participationAuthorization.js";
 
-import {isValidEventId,sendError,} from "../shared/participationValidation.js";
+import {isValidEventId,isValidUserId,isValidMyEventsFilter,sendError,} from "../shared/participationValidation.js";
 
-import { serializeEvent,} from "../shared/serializers.js";
-
-// Temporary imports for My Events (#184).
-import { store } from "../data/store.js";
-import { requireMockUser } from "../middleware/mockIdentity.js";
-import { guestIds } from "../shared/eventFields.js";
+import {serializeEvent,} from "../shared/serializers.js";
 
 const router = Router();
 
@@ -216,57 +213,78 @@ router.delete(
 );
 
 
-router.get("/users/:userId/events", requireMockUser, (req, res) => {
-  const { userId } = req.params;
-  const { type } = req.query;
+// GET /api/users/:userId/events
+// Retrieve events joined or hosted by the current user.
+router.get(
+  "/users/:userId/events",
+  requireAuth,
+  async (req, res) => {
+    const { userId } = req.params;
+    const { type } = req.query;
 
-  // Check if the user exists
-  const user = store.users.find((u) => u.id === userId);
+    if (!isValidUserId(userId)) {
+      return sendError(
+        res,
+        400,
+        "VALIDATION_ERROR",
+        "Invalid user identifier."
+      );
+    }
 
-  if (!user) {
-    return res.status(404).json({
-      error: {
-        code: "NOT_FOUND",
-        message: "User not found."
-      }
+    const user = await User.exists({
+      _id: userId,
     });
+
+    if (!user) {
+      return sendError(
+        res,
+        404,
+        "NOT_FOUND",
+        "User not found."
+      );
+    }
+
+    const authorization = authorizeOwner(
+      req.currentUser.id,
+      userId,
+      "You can only view your own events."
+    );
+
+    if (authorization) {
+      return sendRouteError(res, authorization);
+    }
+
+    if (!isValidMyEventsFilter(type)) {
+      return sendError(
+        res,
+        400,
+        "VALIDATION_ERROR",
+        "Invalid event filter."
+      );
+    }
+
+    const filter = {
+      status: "active",
+    };
+
+    if (type === "joined") {
+      filter.attendeeIds = userId;
+      filter.organizerId = { $ne: userId };
+    } else if (type === "hosting") {
+      filter.organizerId = userId;
+    } else {
+      filter.$or = [
+        { organizerId: userId },
+        { attendeeIds: userId },
+      ];
+    }
+
+    const events = await Event.find(filter);
+
+    return res.status(200).json(
+      events.map(serializeEvent)
+    );
   }
-
-  // Users can only view their own My Events
-  if (req.currentUser.id !== userId) {
-    return res.status(403).json({
-      error: {
-        code: "FORBIDDEN",
-        message: "You can only view your own events."
-      }
-    });
-  }
-
-  // Validate the event filter
-  if (type && type !== "joined" && type !== "hosting") {
-    return res.status(400).json({
-      error: {
-        code: "VALIDATION_ERROR",
-        message: "Invalid event filter."
-      }
-    });
-  }
-
-  // Find active events the user joined or is hosting
-  const events = store.events.filter((event) => {
-  if (event.status !== "active") return false;
-
-  const joined = guestIds(event).includes(userId);
-  const hosting = event.organizerId === userId;
-
-  if (type === "joined") return joined;
-  if (type === "hosting") return hosting;
-
-  return joined || hosting;
-
-});
-
-return res.status(200).json(events.map(serializeEvent));
-});
+);
 
 export default router;
