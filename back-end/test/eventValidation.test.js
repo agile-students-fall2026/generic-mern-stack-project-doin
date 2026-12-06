@@ -257,4 +257,87 @@ it("validates string event identifiers", function () {
         isEventOrganizer({ organizerId: 123 }, "123")
     ).to.equal(false);
 });
+
+    it("rejects capacity below the current guest count", function () {
+        const event = createEvent({
+            attendeeIds: ["user-jordan", "user-sam"],
+        });
+
+        const result = validateEventUpdate(
+            { capacity: 1 },
+            event
+        );
+
+        expect(result.status).to.equal(409);
+        expect(result.code).to.equal("CAPACITY_BELOW_GUEST_COUNT");
+    });
+
+    it("allows capacity equal to the current guest count", function () {
+        const event = createEvent({
+            attendeeIds: ["user-jordan", "user-sam"],
+        });
+
+        const result = validateEventUpdate(
+            { capacity: 2 },
+            event
+        );
+
+        expect(result.error).to.equal(undefined);
+        expect(result.data.capacity).to.equal(2);
+    });
+
+    it("rejects invalid capacity during updates", function () {
+        const result = validateEventUpdate(
+            { capacity: -1 },
+            createEvent()
+        );
+
+        expect(result.error)
+            .to.equal("Capacity must be a positive integer.");
+    });
+
+    it("rejects attempts to change the MongoDB event ID", function () {
+        const result = validateEventUpdate(
+            { _id: "event-fake" },
+            createEvent()
+        );
+
+        expect(result.error).to.equal("Cannot update _id.");
+    });
+
+    it("rejects blank authenticated user identifiers", function () {
+        expect(
+            isEventOrganizer(createEvent(), "   ")
+        ).to.equal(false);
+    });
+
+    it("does not include category in title-only updates", function () {
+        const result = validateEventUpdate(
+            { title: "Updated Tennis Meetup" },
+            createEvent()
+        );
+
+        expect(result.error).to.equal(undefined);
+        expect(result.data).not.to.have.property("category");
+    });
+
+    it("does not include category in capacity-only updates", function () {
+        const result = validateEventUpdate(
+            { capacity: 25 },
+            createEvent()
+        );
+
+        expect(result.error).to.equal(undefined);
+        expect(result.data).not.to.have.property("category");
+    });
+
+    it("normalizes category when explicitly updated", function () {
+        const result = validateEventUpdate(
+            { category: "Gaming" },
+            createEvent()
+        );
+
+        expect(result.error).to.equal(undefined);
+        expect(result.data.category).to.equal("Games");
+    });
 });

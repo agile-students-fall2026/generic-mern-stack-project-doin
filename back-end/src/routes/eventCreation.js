@@ -1,5 +1,6 @@
 import { Router } from "express";
 import Event from "../models/Event.js";
+import { requireAuth } from "../middleware/requireAuth.js";
 import { serializeEvent } from "../shared/serializers.js";
 
 import {
@@ -51,15 +52,6 @@ export async function createEvent(req, res, next) {
     }
 }
 
-// Keep creation protected until shared JWT middleware
-// from issue #167 is available.
-router.post("/events", (_req, res) => {
-    return sendEventError(
-        res,
-        401,
-        "AUTH_REQUIRED",
-        "Authentication is required."
-    );
-});
+router.post("/events", requireAuth, createEvent);
 
 export default router;

@@ -52,20 +52,33 @@ describe("[Elize] Event Model Compatibility", function () {
         );
     });
 
-    it("does not count the organizer toward guest capacity", async function () {
-        const organizerId = "user-alex";
-        const guestId = "user-jordan";
 
+    it("rejects the organizer in attendeeIds", async function () {
         const event = createEvent({
-            organizerId,
-            attendeeIds: [organizerId, guestId],
+            organizerId: "user-alex",
+            attendeeIds: ["user-alex", "user-jordan"],
+            capacity: 2,
+        });
+
+        const error = await event.validate().catch((err) => err);
+
+        expect(error).to.be.instanceOf(Error);
+        expect(error.errors).to.have.property("attendeeIds");
+    });
+
+    it("accepts guest attendance equal to capacity", async function () {
+        const event = createEvent({
+            organizerId: "user-alex",
+            attendeeIds: ["user-jordan"],
             capacity: 1,
         });
 
         await event.validate();
 
+        expect(event.attendeeIds).to.deep.equal(["user-jordan"]);
         expect(event.capacity).to.equal(1);
     });
+
 
     it("excludes the organizer from serialized attendee IDs", function () {
         const organizerId = "user-alex";

@@ -1,15 +1,44 @@
-import app from "./app.js";
+import { loadConfig } from "./config.js";
+import { createApp } from "./app.js";
+import { connectDatabase, disconnectDatabase } from "./db/connection.js";
+import User from "./models/User.js";
 
-const port = Number(process.env.PORT || 5000);
-if (!Number.isInteger(port) || port < 0 || port > 65535) {
-  throw new Error("PORT must be an integer between 0 and 65535.");
+const config = loadConfig();
+
+// The routes read and write through the Mongoose models, so the server
+// connects to MongoDB before it starts listening. A failed connection
+// stops startup with a clear error instead of serving requests that
+// cannot reach the database.
+try {
+  await connectDatabase(config.mongoUri);
+  // Registration relies on the unique email index being ready before accepting requests.
+  await User.init().catch(() => {
+    throw new Error("User indexes failed to initialize");
+  });
+} catch (error) {
+  console.error("Unable to start Doin:", error.message);
+  process.exit(1);
 }
 
-const server = app.listen(port, (error) => {
+// Express 5 hands a failed bind to this callback as an error, so the
+// error is handled before anything logs a successful start. A failed
+// bind closes the database connection again on the way out.
+const server = createApp({ config }).listen(config.port, async (error) => {
   if (error) {
     console.error("Unable to start Doin:", error.message);
-    process.exitCode = 1;
-    return;
+    await disconnectDatabase();
+    process.exit(1);
   }
   console.log(`Doin API listening on port ${server.address().port}`);
 });
+
+// Shutdown waits for the HTTP server to finish closing before the
+// database connection is disconnected.
+async function shutDown() {
+  await new Promise((resolve) => server.close(resolve));
+  await disconnectDatabase();
+  process.exit(0);
+}
+
+process.on("SIGINT", shutDown);
+process.on("SIGTERM", shutDown);

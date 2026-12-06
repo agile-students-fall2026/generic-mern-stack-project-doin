@@ -1,43 +1,13 @@
 import { expect } from "chai";
-import express from "express";
 import request from "supertest";
 import Event from "../src/models/Event.js";
-import eventCreationRouter, {
-    createEvent,
-} from "../src/routes/eventCreation.js";
-
+import { mockEventAuthentication } from "./helpers/eventAuth.js";
+import { createTestApp } from "./helpers/http.js";
 describe("[Elize] MongoDB Event Creation", function () {
-    const app = express();
-    app.use(express.json());
-
-    // Simulate verified identity for isolated handler tests only.
-    app.post(
-        "/api/events",
-        (req, _res, next) => {
-            req.currentUser = {
-                id: "user-alex",
-            };
-
-            next();
-        },
-        createEvent
-    );
-
-    app.use((error, _req, res, _next) => {
-        res.status(500).json({
-            error: {
-                code: "INTERNAL_ERROR",
-            },
-        });
-    });
-
-    const unauthenticatedApp = express();
-    unauthenticatedApp.use(express.json());
-    unauthenticatedApp.post("/api/events", createEvent);
-
-    const productionApp = express();
-    productionApp.use(express.json());
-    productionApp.use("/api", eventCreationRouter);
+    const app = createTestApp();
+    const unauthenticatedApp = createTestApp();
+    const productionApp = createTestApp();
+    let auth;
 
     const originalCreate = Event.create;
 
@@ -60,6 +30,7 @@ describe("[Elize] MongoDB Event Creation", function () {
     }
 
     beforeEach(function () {
+        auth = mockEventAuthentication(app);
         capturedData = undefined;
         createCalls = 0;
 
@@ -76,12 +47,15 @@ describe("[Elize] MongoDB Event Creation", function () {
     });
 
     afterEach(function () {
+        auth.restore();
         Event.create = originalCreate;
     });
 
     it("creates a valid event using the Mongoose model", async function () {
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent());
 
         expect(res.status).to.equal(201);
@@ -92,6 +66,8 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("generates a UUID string event ID", async function () {
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent());
 
         expect(res.status).to.equal(201);
@@ -105,6 +81,8 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("assigns the organizer from authenticated identity", async function () {
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent());
 
         expect(res.status).to.equal(201);
@@ -118,6 +96,8 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("starts with active status and no attendees", async function () {
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent());
 
         expect(res.status).to.equal(201);
@@ -128,6 +108,8 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("ignores client-supplied protected fields", async function () {
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent({
                 id: "event-fake",
                 _id: "event-fake",
@@ -149,6 +131,7 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("rejects unauthenticated event creation", async function () {
         const res = await request(unauthenticatedApp)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
             .send(validEvent());
 
         expect(res.status).to.equal(401);
@@ -159,6 +142,7 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("does not trust the legacy Mock-User-Id header", async function () {
         const res = await request(productionApp)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
             .set("Mock-User-Id", "user-alex")
             .send(validEvent());
 
@@ -170,6 +154,8 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("rejects missing required fields before database writes", async function () {
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent({ title: "" }));
 
         expect(res.status).to.equal(400);
@@ -182,6 +168,8 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("rejects invalid event dates", async function () {
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent({
                 date: "2026-02-30",
             }));
@@ -193,6 +181,8 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("rejects invalid event times", async function () {
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent({
                 endTime: "14:00",
             }));
@@ -204,6 +194,8 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("rejects invalid capacity", async function () {
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent({ capacity: -1 }));
 
         expect(res.status).to.equal(400);
@@ -213,6 +205,8 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("normalizes category aliases", async function () {
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent({
                 category: "Gaming",
             }));
@@ -224,6 +218,8 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("normalizes timezone aliases", async function () {
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent({
                 timezone: "US/Eastern",
             }));
@@ -236,6 +232,8 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("uses the default event image", async function () {
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent({ imageUrl: "" }));
 
         expect(res.status).to.equal(201);
@@ -247,6 +245,8 @@ describe("[Elize] MongoDB Event Creation", function () {
     it("preserves the shared API response structure", async function () {
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent());
 
         expect(res.status).to.equal(201);
@@ -264,10 +264,12 @@ describe("[Elize] MongoDB Event Creation", function () {
 
         const res = await request(app)
             .post("/api/events")
+            .set("Origin", "http://127.0.0.1:5173")
+            .set("Cookie", auth.cookie("user-alex"))
             .send(validEvent());
 
         expect(res.status).to.equal(500);
         expect(res.body.error.code)
-            .to.equal("INTERNAL_ERROR");
+            .to.equal("INTERNAL_SERVER_ERROR");
     });
 });

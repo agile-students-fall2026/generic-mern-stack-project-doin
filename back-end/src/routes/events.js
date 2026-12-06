@@ -1,5 +1,6 @@
 import { Router } from "express";
 import Event from "../models/Event.js";
+import { requireAuth } from "../middleware/requireAuth.js";
 
 import {
     serializeEvent,
@@ -25,7 +26,7 @@ function escapeRegex(value) {
 }
 
 // GET /api/events
-router.get("/", async (req, res, next) => {
+router.get("/", requireAuth, async (req, res, next) => {
     const { search, category, location, date } = req.query;
 
     const error = validateDiscoveryQuery(req.query);
@@ -112,7 +113,7 @@ router.get("/timezones", (_req, res) => {
 });
 
 // GET /api/events/:eventId
-router.get("/:eventId", async (req, res, next) => {
+router.get("/:eventId", requireAuth, async (req, res, next) => {
     const { eventId } = req.params;
 
     if (!validEventId(eventId)) {
