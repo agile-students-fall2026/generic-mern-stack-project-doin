@@ -1,10 +1,11 @@
 import { Router } from "express";
 import { store } from "../data/store.js";
-import { requireMockUser } from "../middleware/mockIdentity.js";
+import { requireAuth } from "../middleware/requireAuth.js";
 
 import {
   sendEventError,
   validateEventUpdate,
+  validEventId,
 } from "../shared/eventValidation.js";
 
 import {
@@ -18,6 +19,17 @@ import {
 const router = Router();
 
 function findEvent(req, res) {
+    if (!validEventId(req.params.eventId)) {
+        sendEventError(
+            res,
+            400,
+            "VALIDATION_ERROR",
+            "Invalid event ID."
+        );
+
+        return null;
+    }
+
     const event = store.events.find(
         (item) => item.id === req.params.eventId
     );
@@ -48,7 +60,7 @@ function findEvent(req, res) {
 }
 
 // PATCH /api/events/:eventId
-router.patch("/events/:eventId", requireMockUser, (req, res) => {
+router.patch("/events/:eventId", requireAuth, (req, res) => {
     const event = findEvent(req, res);
 
     if (!event) return;
@@ -81,7 +93,7 @@ router.patch("/events/:eventId", requireMockUser, (req, res) => {
 });
 
 // DELETE /api/events/:eventId
-router.delete("/events/:eventId", requireMockUser, (req, res) => {
+router.delete("/events/:eventId", requireAuth, (req, res) => {
     const event = findEvent(req, res);
 
     if (!event) return;

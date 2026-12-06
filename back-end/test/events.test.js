@@ -196,7 +196,7 @@ describe("[Elize] Events API #108", () => {
 
   it("returns 404 for an unknown event", async () => {
     const response = await request(app)
-      .get("/api/events/unknown");
+      .get("/api/events/event-unknown");
 
     expect(response.status).to.equal(404);
     expect(response.body.error.code).to.equal("NOT_FOUND");

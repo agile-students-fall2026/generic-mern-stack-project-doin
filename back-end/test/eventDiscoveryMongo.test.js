@@ -1,25 +1,13 @@
 import { expect } from "chai";
-import express from "express";
+import { createTestApp } from "./helpers/http.js";
+import { mockEventAuthentication } from "./helpers/eventAuth.js";
 import request from "supertest";
 import Event from "../src/models/Event.js";
-import eventsRouter from "../src/routes/events.js";
 
 describe("[Elize] MongoDB Event Discovery", function () {
-    const app = express();
-
-    // Simulate verified identity for isolated tests only.
-    app.use((req, _res, next) => {
-        req.currentUser = {
-            id: "user-alex",
-        };
-
-        next();
-    });
-
-    app.use("/api/events", eventsRouter);
-
-    const unauthenticatedApp = express();
-    unauthenticatedApp.use("/api/events", eventsRouter);
+    const app = createTestApp();
+    const unauthenticatedApp = createTestApp();
+    let auth;
 
     const originalFind = Event.find;
     const originalFindById = Event.findById;
@@ -46,6 +34,7 @@ describe("[Elize] MongoDB Event Discovery", function () {
     let capturedId;
 
     beforeEach(function () {
+        auth = mockEventAuthentication(app);
         capturedFilters = undefined;
         capturedId = undefined;
 
@@ -61,13 +50,15 @@ describe("[Elize] MongoDB Event Discovery", function () {
     });
 
     afterEach(function () {
+        auth.restore();
         Event.find = originalFind;
         Event.findById = originalFindById;
     });
 
     it("queries only active events", async function () {
         const res = await request(app)
-            .get("/api/events");
+            .get("/api/events")
+            .set("Cookie", auth.cookie("user-alex"));
 
         expect(res.status).to.equal(200);
         expect(capturedFilters).to.deep.equal({
@@ -78,7 +69,8 @@ describe("[Elize] MongoDB Event Discovery", function () {
 
     it("preserves string event and organizer IDs", async function () {
         const res = await request(app)
-            .get("/api/events");
+            .get("/api/events")
+            .set("Cookie", auth.cookie("user-alex"));
 
         expect(res.status).to.equal(200);
         expect(res.body[0].id).to.equal(eventId);
@@ -88,6 +80,7 @@ describe("[Elize] MongoDB Event Discovery", function () {
     it("searches title, location and category", async function () {
         const res = await request(app)
             .get("/api/events")
+            .set("Cookie", auth.cookie("user-alex"))
             .query({ search: "tennis" });
 
         expect(res.status).to.equal(200);
@@ -116,6 +109,7 @@ describe("[Elize] MongoDB Event Discovery", function () {
     it("treats special search characters literally", async function () {
         await request(app)
             .get("/api/events")
+            .set("Cookie", auth.cookie("user-alex"))
             .query({ search: ".*" });
 
         expect(capturedFilters.$or[0].title.$regex)
@@ -125,6 +119,7 @@ describe("[Elize] MongoDB Event Discovery", function () {
     it("normalizes category aliases", async function () {
         await request(app)
             .get("/api/events")
+            .set("Cookie", auth.cookie("user-alex"))
             .query({ category: "Gaming" });
 
         expect(capturedFilters.category).to.equal("Games");
@@ -133,6 +128,7 @@ describe("[Elize] MongoDB Event Discovery", function () {
     it("combines category, location and date filters", async function () {
         const res = await request(app)
             .get("/api/events")
+            .set("Cookie", auth.cookie("user-alex"))
             .query({
                 category: "Sports",
                 location: "Central",
@@ -154,6 +150,7 @@ describe("[Elize] MongoDB Event Discovery", function () {
     it("returns an empty array for an unsupported category", async function () {
         const res = await request(app)
             .get("/api/events")
+            .set("Cookie", auth.cookie("user-alex"))
             .query({ category: "Unknown" });
 
         expect(res.status).to.equal(200);
@@ -167,7 +164,8 @@ describe("[Elize] MongoDB Event Discovery", function () {
         };
 
         const res = await request(app)
-            .get("/api/events");
+            .get("/api/events")
+            .set("Cookie", auth.cookie("user-alex"));
 
         expect(res.status).to.equal(200);
         expect(res.body).to.deep.equal([]);
@@ -176,6 +174,7 @@ describe("[Elize] MongoDB Event Discovery", function () {
     it("rejects an invalid date filter", async function () {
         const res = await request(app)
             .get("/api/events")
+            .set("Cookie", auth.cookie("user-alex"))
             .query({ date: "2026-02-30" });
 
         expect(res.status).to.equal(400);
@@ -186,7 +185,8 @@ describe("[Elize] MongoDB Event Discovery", function () {
 
     it("rejects repeated search parameters", async function () {
         const res = await request(app)
-            .get("/api/events?search=tennis&search=music");
+            .get("/api/events?search=tennis&search=music")
+            .set("Cookie", auth.cookie("user-alex"));
 
         expect(res.status).to.equal(400);
         expect(capturedFilters).to.equal(undefined);
@@ -194,7 +194,8 @@ describe("[Elize] MongoDB Event Discovery", function () {
 
     it("retrieves event details by string ID", async function () {
         const res = await request(app)
-            .get(`/api/events/${eventId}`);
+            .get(`/api/events/${eventId}`)
+            .set("Cookie", auth.cookie("user-alex"));
 
         expect(res.status).to.equal(200);
         expect(capturedId).to.equal(eventId);
@@ -214,7 +215,8 @@ describe("[Elize] MongoDB Event Discovery", function () {
         };
 
         const res = await request(app)
-            .get(`/api/events/${uuid}`);
+            .get(`/api/events/${uuid}`)
+            .set("Cookie", auth.cookie("user-alex"));
 
         expect(res.status).to.equal(200);
         expect(capturedId).to.equal(uuid);
@@ -222,7 +224,8 @@ describe("[Elize] MongoDB Event Discovery", function () {
     });
     it("rejects malformed event IDs", async function () {
         const res = await request(app)
-            .get("/api/events/invalid-id");
+            .get("/api/events/invalid-id")
+            .set("Cookie", auth.cookie("user-alex"));
 
         expect(res.status).to.equal(400);
         expect(capturedId).to.equal(undefined);
@@ -234,7 +237,8 @@ describe("[Elize] MongoDB Event Discovery", function () {
         };
 
         const res = await request(app)
-            .get(`/api/events/${eventId}`);
+            .get(`/api/events/${eventId}`)
+            .set("Cookie", auth.cookie("user-alex"));
 
         expect(res.status).to.equal(404);
         expect(res.body.error.code).to.equal("NOT_FOUND");
@@ -242,7 +246,8 @@ describe("[Elize] MongoDB Event Discovery", function () {
 
     it("preserves the category catalog endpoint", async function () {
         const res = await request(app)
-            .get("/api/events/categories");
+            .get("/api/events/categories")
+            .set("Cookie", auth.cookie("user-alex"));
 
         expect(res.status).to.equal(200);
         expect(res.body).to.include("Sports");
@@ -250,7 +255,8 @@ describe("[Elize] MongoDB Event Discovery", function () {
 
     it("preserves the timezone catalog endpoint", async function () {
         const res = await request(app)
-            .get("/api/events/timezones");
+            .get("/api/events/timezones")
+            .set("Cookie", auth.cookie("user-alex"));
 
         expect(res.status).to.equal(200);
         expect(res.body).to.have.property("zones");
@@ -302,7 +308,8 @@ describe("[Elize] MongoDB Event Discovery", function () {
 
     it("prevents caching of protected event responses", async function () {
         const res = await request(app)
-            .get("/api/events");
+            .get("/api/events")
+            .set("Cookie", auth.cookie("user-alex"));
 
         expect(res.status).to.equal(200);
         expect(res.headers["cache-control"]).to.equal("no-store");

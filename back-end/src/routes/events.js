@@ -1,5 +1,6 @@
 import { Router } from "express";
 import Event from "../models/Event.js";
+import { requireAuth } from "../middleware/requireAuth.js";
 
 import {
     serializeEvent,
@@ -19,32 +20,13 @@ import {
 
 const router = Router();
 
-// Temporary authentication guard until issue #167 is integrated.
-// Identity must come from verified server-side authentication.
-function requireEventIdentity(req, res, next) {
-    res.set("Cache-Control", "no-store");
-
-    const userId = req.currentUser?.id;
-
-    if (typeof userId !== "string" || !userId.trim()) {
-        return sendEventError(
-            res,
-            401,
-            "AUTH_REQUIRED",
-            "Authentication is required."
-        );
-    }
-
-    return next();
-}
-
 // Treat user search input as literal text.
 function escapeRegex(value) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 // GET /api/events
-router.get("/", requireEventIdentity, async (req, res, next) => {
+router.get("/", requireAuth, async (req, res, next) => {
     const { search, category, location, date } = req.query;
 
     const error = validateDiscoveryQuery(req.query);
@@ -131,7 +113,7 @@ router.get("/timezones", (_req, res) => {
 });
 
 // GET /api/events/:eventId
-router.get("/:eventId", requireEventIdentity, async (req, res, next) => {
+router.get("/:eventId", requireAuth, async (req, res, next) => {
     const { eventId } = req.params;
 
     if (!validEventId(eventId)) {
