@@ -320,7 +320,9 @@ export function validateEventUpdate(body, event) {
         return { error: "Invalid event category." };
     }
 
-    changes.category = normalizedCategory;
+    if (Object.hasOwn(changes, "category")) {
+        changes.category = normalizedCategory;
+    }
 
     if (Object.hasOwn(changes, "timezone")) {
         changes.timezone = timeZone;

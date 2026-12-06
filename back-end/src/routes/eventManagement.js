@@ -1,5 +1,6 @@
 
 import { Router } from "express";
+import { requireAuth } from "../middleware/requireAuth.js";
 import Event from "../models/Event.js";
 
 import {
@@ -213,9 +214,7 @@ export async function cancelEvent(req, res, next) {
     }
 }
 
-// Keep production routes protected until the shared JWT
-// authentication middleware from issue #167 is available.
-router.patch("/events/:eventId", authenticationRequired);
-router.delete("/events/:eventId", authenticationRequired);
+router.patch("/events/:eventId", requireAuth, updateEvent);
+router.delete("/events/:eventId", requireAuth, cancelEvent);
 
 export default router;

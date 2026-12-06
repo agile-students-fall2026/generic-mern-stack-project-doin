@@ -1,17 +1,12 @@
-
 import { expect } from "chai";
-import express from "express";
 import request from "supertest";
 import Event from "../src/models/Event.js";
-
-import eventManagementRouter, {
-    cancelEvent,
-    updateEvent,
-} from "../src/routes/eventManagement.js";
+import { mockEventAuthentication } from "./helpers/eventAuth.js";
+import { createTestApp } from "./helpers/http.js";
 
 describe("[Elize] MongoDB Event Management #179", function () {
-    const app = express();
-    app.use(express.json());
+    const app = createTestApp();
+let auth;
 
     let currentUser;
     let event;
@@ -22,28 +17,22 @@ describe("[Elize] MongoDB Event Management #179", function () {
 
     const originalFindById = Event.findById;
     const originalFindOneAndUpdate = Event.findOneAndUpdate;
+const productionApp = createTestApp();
 
-    // Simulated verified identity for isolated tests only.
-    app.use((req, _res, next) => {
-        req.currentUser = currentUser;
-        next();
-    });
+function api(method, path) {
+    const req = request(app)[method](path)
+        .set("Origin", "http://127.0.0.1:5173");
 
-    app.patch("/api/events/:eventId", updateEvent);
-    app.delete("/api/events/:eventId", cancelEvent);
+    if (currentUser) {
+        req.set("Cookie", auth.cookie(currentUser.id));
+    }
 
-    app.use((error, _req, res, _next) => {
-        res.status(500).json({
-            error: error.message,
-        });
-    });
+    return req;
+}
 
-    const productionApp = express();
-    productionApp.use(express.json());
-    productionApp.use("/api", eventManagementRouter);
-
-    beforeEach(function () {
-        currentUser = { id: "user-alex" };
+   beforeEach(function () {
+    auth = mockEventAuthentication(app);
+    currentUser = { id: "user-alex" };
 
         event = new Event({
             _id: "event-tennis",
@@ -85,14 +74,14 @@ describe("[Elize] MongoDB Event Management #179", function () {
         };
     });
 
-    afterEach(function () {
-        Event.findById = originalFindById;
-        Event.findOneAndUpdate = originalFindOneAndUpdate;
-    });
+   afterEach(function () {
+    auth.restore();
+    Event.findById = originalFindById;
+    Event.findOneAndUpdate = originalFindOneAndUpdate;
+});
 
     it("allows the organizer to edit an event", async function () {
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ title: "Updated Tennis Meetup" });
 
         expect(response.status).to.equal(200);
@@ -102,8 +91,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     });
 
     it("preserves omitted event fields", async function () {
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ title: "New Title" });
 
         expect(response.status).to.equal(200);
@@ -112,8 +100,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     });
 
     it("preserves existing attendees during edits", async function () {
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ title: "New Title" });
 
         expect(response.status).to.equal(200);
@@ -128,8 +115,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     it("rejects editing by a different user", async function () {
         currentUser = { id: "user-jordan" };
 
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ title: "Unauthorized Edit" });
 
         expect(response.status).to.equal(403);
@@ -139,8 +125,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     it("requires authentication for editing", async function () {
         currentUser = undefined;
 
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ title: "New Title" });
 
         expect(response.status).to.equal(401);
@@ -148,8 +133,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     });
 
     it("rejects nonexistent events", async function () {
-        const response = await request(app)
-            .patch("/api/events/event-missing")
+        const response = await api("patch", "/api/events/event-missing")
             .send({ title: "New Title" });
 
         expect(response.status).to.equal(404);
@@ -157,8 +141,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     });
 
     it("rejects protected attendee modifications", async function () {
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ attendeeIds: [] });
 
         expect(response.status).to.equal(400);
@@ -166,8 +149,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     });
 
     it("rejects organizer modifications", async function () {
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ organizerId: "user-jordan" });
 
         expect(response.status).to.equal(400);
@@ -175,8 +157,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     });
 
     it("rejects invalid resulting time ranges", async function () {
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ endTime: "09:00" });
 
         expect(response.status).to.equal(400);
@@ -185,8 +166,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     });
 
     it("allows capacity equal to the guest count", async function () {
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ capacity: 1 });
 
         expect(response.status).to.equal(200);
@@ -199,8 +179,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
             "user-taylor",
         ];
 
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ capacity: 1 });
 
         expect(response.status).to.equal(409);
@@ -209,8 +188,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     });
 
     it("allows clearing an event image", async function () {
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ imageUrl: "" });
 
         expect(response.status).to.equal(200);
@@ -220,8 +198,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     });
 
     it("includes attendance and active status in the atomic filter", async function () {
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ capacity: 2 });
 
         expect(response.status).to.equal(200);
@@ -239,8 +216,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     it("rejects a simulated concurrent modification", async function () {
         simulateConflict = true;
 
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ capacity: 2 });
 
         expect(response.status).to.equal(409);
@@ -248,8 +224,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     });
 
     it("allows the organizer to cancel an event", async function () {
-        const response = await request(app)
-            .delete("/api/events/event-tennis");
+        const response = await api("delete", "/api/events/event-tennis");
 
         expect(response.status).to.equal(200);
         expect(response.body.status).to.equal("cancelled");
@@ -260,8 +235,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     });
 
     it("preserves attendees during cancellation", async function () {
-        const response = await request(app)
-            .delete("/api/events/event-tennis");
+        const response = await api("delete", "/api/events/event-tennis");
 
         expect(response.status).to.equal(200);
         expect(response.body.attendeeIds).to.deep.equal([
@@ -272,8 +246,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     it("rejects cancellation by another user", async function () {
         currentUser = { id: "user-jordan" };
 
-        const response = await request(app)
-            .delete("/api/events/event-tennis");
+        const response = await api("delete", "/api/events/event-tennis");
 
         expect(response.status).to.equal(403);
         expect(writeCount).to.equal(0);
@@ -282,8 +255,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     it("rejects editing a cancelled event", async function () {
         event.status = "cancelled";
 
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ title: "New Title" });
 
         expect(response.status).to.equal(409);
@@ -293,8 +265,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
     it("rejects repeated cancellation", async function () {
         event.status = "cancelled";
 
-        const response = await request(app)
-            .delete("/api/events/event-tennis");
+        const response = await api("delete", "/api/events/event-tennis");
 
         expect(response.status).to.equal(409);
         expect(writeCount).to.equal(0);
@@ -303,32 +274,32 @@ describe("[Elize] MongoDB Event Management #179", function () {
     it("rejects a simulated concurrent cancellation", async function () {
         simulateConflict = true;
 
-        const response = await request(app)
-            .delete("/api/events/event-tennis");
+        const response = await api("delete", "/api/events/event-tennis");
 
         expect(response.status).to.equal(409);
     });
 
-    it("protects the production PATCH route", async function () {
-        const response = await request(productionApp)
-            .patch("/api/events/event-tennis")
-            .set("x-user-id", "user-alex")
-            .send({ title: "New Title" });
+it("rejects legacy identity headers on PATCH", async function () {
+    const response = await request(productionApp)
+        .patch("/api/events/event-tennis")
+        .set("Origin", "http://127.0.0.1:5173")
+        .set("Mock-User-Id", "user-alex")
+        .send({ title: "New Title" });
 
-        expect(response.status).to.equal(401);
-    });
+    expect(response.status).to.equal(401);
+});
 
-    it("protects the production DELETE route", async function () {
-        const response = await request(productionApp)
-            .delete("/api/events/event-tennis")
-            .set("x-user-id", "user-alex");
+it("rejects legacy identity headers on DELETE", async function () {
+    const response = await request(productionApp)
+        .delete("/api/events/event-tennis")
+        .set("Origin", "http://127.0.0.1:5173")
+        .set("Mock-User-Id", "user-alex");
 
-        expect(response.status).to.equal(401);
-    });
+    expect(response.status).to.equal(401);
+});
 
     it("rejects malformed event identifiers", async function () {
-        const response = await request(app)
-            .patch("/api/events/invalid!")
+        const response = await api("patch", "/api/events/invalid!")
             .send({ title: "New Title" });
 
         expect(response.status).to.equal(400);
@@ -338,16 +309,14 @@ describe("[Elize] MongoDB Event Management #179", function () {
     it("requires authentication for cancellation", async function () {
         currentUser = undefined;
 
-        const response = await request(app)
-            .delete("/api/events/event-tennis");
+        const response = await api("delete", "/api/events/event-tennis");
 
         expect(response.status).to.equal(401);
         expect(writeCount).to.equal(0);
     });
 
     it("rejects cancellation of nonexistent events", async function () {
-        const response = await request(app)
-            .delete("/api/events/event-missing");
+        const response = await api("delete", "/api/events/event-missing");
 
         expect(response.status).to.equal(404);
         expect(writeCount).to.equal(0);
@@ -358,8 +327,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
             throw new Error("Database unavailable");
         };
 
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ title: "New Title" });
 
         expect(response.status).to.equal(500);
@@ -371,8 +339,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
             throw new Error("Database unavailable");
         };
 
-        const response = await request(app)
-            .delete("/api/events/event-tennis");
+        const response = await api("delete", "/api/events/event-tennis");
 
         expect(response.status).to.equal(500);
         expect(event.status).to.equal("active");
@@ -382,8 +349,7 @@ describe("[Elize] MongoDB Event Management #179", function () {
         event.organizerId = "user-alex";
         event.attendeeIds = ["user-alex"];
 
-        const response = await request(app)
-            .patch("/api/events/event-tennis")
+        const response = await api("patch", "/api/events/event-tennis")
             .send({ title: "New Title" });
 
         expect(response.status).to.equal(400);
