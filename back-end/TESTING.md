@@ -140,6 +140,24 @@ npm test -- --grep '\[Maurice\] Participation and Connection'
 
 These unit tests do not require a running MongoDB instance. Route-level JWT authorization and database concurrency verification are completed through the corresponding API implementation and integration testing tasks.
 
+## MongoDB RSVP and Leave API (#183)
+
+RSVP and leave operations use the shared Event model and verified JWT authentication.
+
+The API uses atomic conditional updates with $addToSet and $pull to prevent duplicate registrations, overbooking, and invalid attendance changes.
+
+The focused tests use test/helpers/participationDb.js to mock database operations while exercising the real Express routes and authentication middleware.
+
+Run the RSVP and leave tests:
+
+```bash
+npm test -- --grep '\[Maurice\] MongoDB RSVP API'
+```
+
+Tests cover successful participation, cancelled events, capacity restrictions, host restrictions, authentication, serialization, and simulated concurrent attendance updates.
+
+Live database concurrency and persistence verification remain part of isolated database integration testing through #164 and #187.
+
 ## Code Coverage
 
 We use c8 to measure back-end code coverage.

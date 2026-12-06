@@ -2,7 +2,7 @@ import { expect } from "chai";
 import { app, request } from "./helpers/http.js";
 import { store, resetStore } from "../src/data/store.js";
 
-describe("[Maurice] RSVP API", () => {
+describe("[Maurice] Legacy My Events API", () => {
  beforeEach(() => {
   resetStore();
 
