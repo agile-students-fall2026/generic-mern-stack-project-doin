@@ -2,6 +2,9 @@ import { expect } from "chai";
 import {
   assertSafeTestDatabase,
   getTestDatabaseConfig,
+  clearTestDatabase,
+  assertTestConnection,
+  disconnectTestDatabase,
 } from "./helpers/database.js";
 
 describe("[Maurice] Database Safety", () => {
@@ -105,5 +108,39 @@ describe("[Maurice] Database Safety", () => {
 
     expect(getTestDatabaseConfig().databaseName)
       .to.equal("doin_test");
+  });
+  it("rejects cleanup without a verified connection", async () => {
+  process.env.NODE_ENV = "test";
+  process.env.TEST_MONGODB_URI =
+    "mongodb://localhost:27017/doin_test_maurice";
+
+  try {
+    await clearTestDatabase();
+  } catch (error) {
+    expect(error.message).to.equal(
+      "No verified test database connection"
+    );
+    return;
+  }
+
+  expect.fail("Expected unverified cleanup to be rejected");
+  });
+
+it("rejects an unverified connection object", () => {
+  process.env.NODE_ENV = "test";
+  process.env.TEST_MONGODB_URI =
+    "mongodb://localhost:27017/doin_test_maurice";
+
+  const connection = {
+    name: "doin_test_maurice",
+    readyState: 1,
+  };
+
+  expect(() => assertTestConnection(connection))
+    .to.throw("No verified test database connection");
+  });
+
+it("allows safe disconnection when no test connection exists", async () => {
+  await disconnectTestDatabase();
   });
 });

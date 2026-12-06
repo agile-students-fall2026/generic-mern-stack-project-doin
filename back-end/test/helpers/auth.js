@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { assertTestConnection } from "./database.js";
+import { SESSION_LIFETIME_SECONDS, signSessionToken,} from "../../src/shared/jwt.js";
+
 
 export function getTestAuthConfig() {
   if (process.env.NODE_ENV !== "test") {
@@ -17,30 +19,26 @@ export function getTestAuthConfig() {
     issuer: "doin-api",
     audience: "doin-web",
     cookieName: "doin_session",
-    lifetime: 604800,
+    lifetime: SESSION_LIFETIME_SECONDS,
   };
 }
 
 export async function createTestSession(Session, userId) {
   assertTestConnection(Session.db);
+
   const config = getTestAuthConfig();
-  const { default: jwt } = await import("jsonwebtoken");
 
   const sessionId = randomUUID();
   const issuedAt = Math.floor(Date.now() / 1000);
   const expiresAt = issuedAt + config.lifetime;
 
-  const token = jwt.sign(
+  const token = signSessionToken(
     {
-      sub: userId,
-      jti: sessionId,
-      iss: config.issuer,
-      aud: config.audience,
-      iat: issuedAt,
-      exp: expiresAt,
+      userId,
+      sessionId,
+      issuedAt,
     },
-    config.secret,
-    { algorithm: "HS256" }
+    config.secret
   );
 
   await Session.create({
@@ -56,6 +54,7 @@ export async function createTestSession(Session, userId) {
     sessionId,
     cookie: `${config.cookieName}=${token}`,
   };
+
 }
 export function authenticateRequest(request, session) {
   const origins = (process.env.APP_ALLOWED_ORIGINS ?? "")

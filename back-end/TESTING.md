@@ -241,6 +241,11 @@ Configure the following environment variables in a private test environment:
 | `JWT_SECRET` | Independent 64-character hexadecimal test signing secret |
 | `APP_ALLOWED_ORIGINS` | Approved origins for API requests |
 
+Create a private `back-end/.env.test` file containing the required test environment variables. The integration testing commands automatically load this file.
+
+Use an individually assigned test database and restricted Atlas credentials. Verify the database permissions before running integration tests.
+
+The `.env.test` file must never be committed to version control.
 Never commit database credentials, connection strings containing credentials, or JWT secrets.
 
 ### Testing Commands
@@ -307,7 +312,11 @@ Authenticated tests require an existing eligible test user. Canonical seed users
 
 ### Development Seeding
 
-The development seeding infrastructure uses MongoDB upserts with `$setOnInsert` to insert missing records without overwriting existing data.
+The development seed command uses the shared environment configuration, database connection module, and Mongoose models.
+
+The command verifies development mode and the expected database name before inserting missing records. Existing records are preserved, and the database connection is closed when execution finishes.
+
+Live seeding verification remains pending the availability of all shared models and development database access.
 
 The intended development seed command is:
 

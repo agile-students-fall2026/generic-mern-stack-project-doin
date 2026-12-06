@@ -1,4 +1,12 @@
+import mongoose from "mongoose";
+import {connectDatabase,disconnectDatabase,} from "../../src/db/connection.js";
+
+
+
 let activeTestConnection = null;
+let activeTestClient = null;
+let activeTestDatabase = null;
+let activeTestUri = null;
 export function assertSafeTestDatabase(databaseName) {
   if (process.env.NODE_ENV !== "test") {
     throw new Error("Database testing requires NODE_ENV=test");
@@ -34,76 +42,71 @@ export function getTestDatabaseConfig() {
 }
 
 
-
 export async function connectTestDatabase() {
   const { uri, databaseName } = getTestDatabaseConfig();
-
-  const { default: mongoose } = await import("mongoose");
 
   if (mongoose.connection.readyState !== 0) {
     throw new Error("An existing database connection is active");
   }
 
-  await mongoose.connect(uri, {
-    dbName: databaseName,
-  });
+  const connection = await connectDatabase(uri);
 
   try {
-    assertSafeTestDatabase(mongoose.connection.name);
+    assertSafeTestDatabase(connection.name);
 
-    if (mongoose.connection.name !== databaseName) {
+    if (connection.name !== databaseName) {
       throw new Error("Connected to an unexpected database");
     }
+
+    activeTestConnection = connection;
+    activeTestClient = connection.getClient();
+    activeTestDatabase = connection.db;
+    activeTestUri = uri;
+
+    return connection;
   } catch (error) {
-    await mongoose.disconnect();
+    await disconnectDatabase();
     throw error;
   }
-
-    activeTestConnection = mongoose.connection;
-
-    return activeTestConnection;
 }
 export async function clearTestDatabase() {
-  const { default: mongoose } = await import("mongoose");
-  const { databaseName } = getTestDatabaseConfig();
-  const connection = mongoose.connection;
-  if (!activeTestConnection || connection !== activeTestConnection) {
-  throw new Error("Connection was not established by the test helper");
-    }
+  assertTestConnection(mongoose.connection);
 
-  if (connection.readyState !== 1) {
-    throw new Error("Test database is not connected");
-  }
+  const database = activeTestDatabase;
 
-  assertSafeTestDatabase(connection.name);
+  for (const name of Object.keys(mongoose.connection.collections)) {
+    assertTestConnection(mongoose.connection);
 
-  if (connection.name !== databaseName) {
-    throw new Error("Cannot clear an unexpected database");
-  }
-
-  for (const collection of Object.values(connection.collections)) {
-    await collection.deleteMany({});
+    await database.collection(name).deleteMany({});
   }
 }
 export async function disconnectTestDatabase() {
-  const { default: mongoose } = await import("mongoose");
-
-  if (mongoose.connection.readyState === 0) {
+  if (!activeTestConnection) {
     return;
   }
 
-  assertSafeTestDatabase(mongoose.connection.name);
-
-  await mongoose.disconnect();
-  activeTestConnection = null;
+  try {
+    if (mongoose.connection.readyState !== 0) {
+      assertTestConnection(mongoose.connection);
+      await disconnectDatabase();
+    }
+  } finally {
+    activeTestConnection = null;
+    activeTestClient = null;
+    activeTestDatabase = null;
+    activeTestUri = null;
+  }
 }
 export function assertTestConnection(connection) {
-  const { databaseName } = getTestDatabaseConfig();
+  const { uri, databaseName } = getTestDatabaseConfig();
 
   if (
     !activeTestConnection ||
     connection !== activeTestConnection ||
-    connection.readyState !== 1
+    connection.readyState !== 1 ||
+    connection.getClient() !== activeTestClient ||
+    connection.db !== activeTestDatabase ||
+    uri !== activeTestUri
   ) {
     throw new Error("No verified test database connection");
   }
