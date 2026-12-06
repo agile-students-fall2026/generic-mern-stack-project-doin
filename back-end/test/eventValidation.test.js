@@ -310,4 +310,34 @@ it("validates string event identifiers", function () {
             isEventOrganizer(createEvent(), "   ")
         ).to.equal(false);
     });
+
+    it("does not include category in title-only updates", function () {
+        const result = validateEventUpdate(
+            { title: "Updated Tennis Meetup" },
+            createEvent()
+        );
+
+        expect(result.error).to.equal(undefined);
+        expect(result.data).not.to.have.property("category");
+    });
+
+    it("does not include category in capacity-only updates", function () {
+        const result = validateEventUpdate(
+            { capacity: 25 },
+            createEvent()
+        );
+
+        expect(result.error).to.equal(undefined);
+        expect(result.data).not.to.have.property("category");
+    });
+
+    it("normalizes category when explicitly updated", function () {
+        const result = validateEventUpdate(
+            { category: "Gaming" },
+            createEvent()
+        );
+
+        expect(result.error).to.equal(undefined);
+        expect(result.data.category).to.equal("Games");
+    });
 });
