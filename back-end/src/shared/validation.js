@@ -1,3 +1,4 @@
+import { interestCatalog } from "./interestCatalog.js";
 import { normalizeProfileImage } from "./profileImage.js";
 
 export function normalizeEmail(email) {
@@ -16,24 +17,6 @@ export function isValidRegistrationPassword(password) {
     && /[^A-Za-z0-9]/.test(password);
 }
 
-// The canonical interest list from the shared architecture (#91 and
-// section 4 of docs/database-architecture.md). Validation reads the
-// list from here instead of the legacy in-memory store, so it keeps
-// working as the store goes away (#174). The User model uses the same
-// list as its schema enum.
-export const interestValues = [
-  "Coffee",
-  "Running",
-  "Art",
-  "Movies",
-  "Food",
-  "Music",
-  "Study",
-  "Games",
-  "Sports",
-  "Hiking",
-];
-
 const interestAliases = new Map([
   ["arts", "art"],
   ["gaming", "games"],
@@ -42,7 +25,7 @@ const interestAliases = new Map([
 export function normalizeInterests(interests) {
   if (!Array.isArray(interests)) return null;
 
-  const catalog = new Map(interestValues.map((name) => [name.toLowerCase(), name]));
+  const catalog = new Map(interestCatalog.map((name) => [name.toLowerCase(), name]));
   const normalized = new Set();
   for (const value of interests) {
     if (typeof value !== "string") return null;

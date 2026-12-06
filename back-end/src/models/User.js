@@ -1,13 +1,13 @@
 import mongoose from "mongoose";
 import { randomUUID } from "node:crypto";
-import { interestValues } from "../shared/validation.js";
+import { interestCatalog } from "../shared/interestCatalog.js";
 
 // The User model from the shared database architecture
 // (docs/database-architecture.md, section 4). It stores exactly the
 // Sprint 2 record, so the public response shape does not change.
 
-// The canonical interest list comes from the shared validation
-// helpers (#91, #174). The routes validate against the same list;
+// The canonical interest list comes from the shared interest
+// catalog (#91). The routes validate against the same list;
 // the schema enum is the database backstop (sections 6 and 10 of
 // the architecture).
 
@@ -31,7 +31,7 @@ const userSchema = new mongoose.Schema({
   bio: { type: String, default: "" },
   location: { type: String, default: "" },
   imageUrl: { type: String, default: "" },
-  interests: { type: [String], enum: interestValues, default: [] },
+  interests: { type: [String], enum: interestCatalog, default: [] },
   profileComplete: { type: Boolean, default: false },
 });
 
