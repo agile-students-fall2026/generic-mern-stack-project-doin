@@ -125,12 +125,20 @@ function readInterestFilter(query) {
   return normalizeInterests(parts);
 }
 
+// Treats search text as literal text when it becomes a database
+// pattern, so characters with a pattern meaning match themselves.
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 // Discover people (#99), with search and interest filtering (#100). Only
 // complete profiles can be discovered, and a signed in user never sees
 // their own profile in the list. The search text matches part of a name
 // or username without worrying about capital letters, and no match
-// simply returns an empty list.
-router.get("/", (req, res) => {
+// simply returns an empty list. The filters are built as one MongoDB
+// query through the User model (#172), with the same meaning the
+// in-memory filters had.
+router.get("/", async (req, res) => {
   const { search, interest } = req.query;
   if (search !== undefined && typeof search !== "string") {
     return invalidInput(res, "Search must be text.");
@@ -139,19 +147,20 @@ router.get("/", (req, res) => {
   if (!selected) {
     return invalidInput(res, "Please choose interests from the shared list.");
   }
-  const text = typeof search === "string" ? search.trim().toLowerCase() : "";
+  const filter = { profileComplete: true };
   const currentUserId = req.get("Mock-User-Id");
-  const people = store.users
-    .filter((user) => user.profileComplete && user.id !== currentUserId)
-    .filter(
-      (user) =>
-        !text ||
-        user.name.toLowerCase().includes(text) ||
-        (user.username ?? "").toLowerCase().includes(text),
-    )
-    .filter((user) => selected.every((name) => user.interests.includes(name)))
-    .map(serializePublicUser);
-  return res.json(people);
+  if (currentUserId) filter._id = { $ne: currentUserId };
+  const text = typeof search === "string" ? search.trim() : "";
+  if (text) {
+    const pattern = escapeRegExp(text);
+    filter.$or = [
+      { name: { $regex: pattern, $options: "i" } },
+      { username: { $regex: pattern, $options: "i" } },
+    ];
+  }
+  if (selected.length > 0) filter.interests = { $all: selected };
+  const people = await User.find(filter);
+  return res.json(people.map((user) => serializePublicUser(user.toJSON())));
 });
 
 // The profile statistics count connections and events. Those records
