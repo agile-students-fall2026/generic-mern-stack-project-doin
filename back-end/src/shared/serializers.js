@@ -1,6 +1,6 @@
 export function serializePublicUser(user) {
     const {
-        id,
+        id = user._id,
         name,
         username,
         bio,
