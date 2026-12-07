@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { expect } from "chai";
 import { app, request } from "./helpers/http.js";
 import { mockOnboardingDatabase } from "./helpers/onboardingDb.js";
-import { resetStore } from "../src/data/store.js";
+import ConnectionRequest from "../src/models/ConnectionRequest.js";
+import Event from "../src/models/Event.js";
 import Session from "../src/models/Session.js";
 import User from "../src/models/User.js";
 import { SESSION_LIFETIME_SECONDS, signSessionToken } from "../src/shared/jwt.js";
@@ -130,11 +131,6 @@ describe("[Alp] Profile and People Discovery API", function () {
     }
     return true;
   }
-
-  beforeEach(function () {
-    resetStore();
-  });
-
 
   describe('POST /api/profiles', () => {
     const credentials = { email: 'profile-setup@example.test', password: 'Password1!' }
@@ -285,6 +281,8 @@ describe("[Alp] Profile and People Discovery API", function () {
 
   describe("the routes backed by the User model", function () {
     const originalFindSession = Session.findOne;
+    const originalFindEvent = Event.find;
+    const originalFindRequest = ConnectionRequest.find;
 
     let sessions;
 
@@ -338,6 +336,10 @@ describe("[Alp] Profile and People Discovery API", function () {
       User.prototype.save = async function () {
         return this;
       };
+      // Profile statistics read the persisted event and
+      // connection records (#188); these tests use none.
+      Event.find = async () => [];
+      ConnectionRequest.find = async () => [];
     });
 
     afterEach(function () {
@@ -346,6 +348,8 @@ describe("[Alp] Profile and People Discovery API", function () {
       User.findOne = originalFindOne;
       User.prototype.save = originalSave;
       Session.findOne = originalFindSession;
+      Event.find = originalFindEvent;
+      ConnectionRequest.find = originalFindRequest;
     });
 
     describe("GET /api/users/:userId", function () {

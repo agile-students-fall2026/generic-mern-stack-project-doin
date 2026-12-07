@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "chai";
 import { app, request } from "./helpers/http.js";
-import { resetStore } from "../src/data/store.js";
+import ConnectionRequest from "../src/models/ConnectionRequest.js";
+import Event from "../src/models/Event.js";
 import Session from "../src/models/Session.js";
 import User from "../src/models/User.js";
 import { SESSION_LIFETIME_SECONDS, signSessionToken } from "../src/shared/jwt.js";
@@ -17,6 +18,8 @@ describe("[Alp] MongoDB profile retrieval and updates", function () {
   const originalFindOne = User.findOne;
   const originalSave = User.prototype.save;
   const originalFindSession = Session.findOne;
+  const originalFindEvent = Event.find;
+  const originalFindRequest = ConnectionRequest.find;
 
   let documents;
   let sessions;
@@ -59,7 +62,6 @@ describe("[Alp] MongoDB profile retrieval and updates", function () {
   }
 
   beforeEach(function () {
-    resetStore();
     documents = new Map();
     sessions = new Map();
     usernameHolder = null;
@@ -83,6 +85,10 @@ describe("[Alp] MongoDB profile retrieval and updates", function () {
     User.prototype.save = async function () {
       return this;
     };
+    // Profile statistics read the persisted event and connection
+    // records (#188); these tests start with none of either.
+    Event.find = async () => [];
+    ConnectionRequest.find = async () => [];
   });
 
   afterEach(function () {
@@ -90,6 +96,8 @@ describe("[Alp] MongoDB profile retrieval and updates", function () {
     User.findOne = originalFindOne;
     User.prototype.save = originalSave;
     Session.findOne = originalFindSession;
+    Event.find = originalFindEvent;
+    ConnectionRequest.find = originalFindRequest;
   });
 
   it("returns the public profile shape for a stored user", async function () {

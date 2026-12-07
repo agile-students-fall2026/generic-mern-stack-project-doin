@@ -1,10 +1,8 @@
 import mongoose from "mongoose";
 import { randomUUID } from "node:crypto";
-import { seeds } from "../data/seeds.js";
+import { eventCategories } from "../shared/eventValidation.js";
 import { normalizeEventImage } from "../shared/eventFields.js";
 import { normalizeTimeZone } from "../shared/timeZones.js";
-
-const eventCategories = seeds.categories;
 
 function validDate(date) {
     if (
