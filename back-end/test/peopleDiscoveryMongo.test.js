@@ -1,18 +1,19 @@
 import { expect } from "chai";
-import request from "supertest";
-import { createApp } from "../src/app.js";
+import { app, request } from "./helpers/http.js";
+import { mockEventAuthentication } from "./helpers/eventAuth.js";
 import { resetStore } from "../src/data/store.js";
 import User from "../src/models/User.js";
 
 // People discovery against MongoDB (#172). User.find is stubbed, the
 // same pattern the other MongoDB tests use, so the suite needs no
 // running database. The stub records the filter the route builds, so
-// the tests check both the query and the response shape.
+// the tests check both the query and the response shape. Sign-in
+// uses the shared event authentication helper, so every request
+// carries a session the real middleware checks.
 describe("[Alp] MongoDB people discovery", function () {
-  const app = createApp();
-
   const originalFind = User.find;
 
+  let auth;
   let capturedFilter;
   let results;
 
@@ -33,6 +34,7 @@ describe("[Alp] MongoDB people discovery", function () {
 
   beforeEach(function () {
     resetStore();
+    auth = mockEventAuthentication(app);
     capturedFilter = undefined;
     results = [];
     User.find = async (filter) => {
@@ -43,6 +45,7 @@ describe("[Alp] MongoDB people discovery", function () {
 
   afterEach(function () {
     User.find = originalFind;
+    auth.restore();
   });
 
   it("returns the public shapes of the people the query finds", async function () {
@@ -51,7 +54,7 @@ describe("[Alp] MongoDB people discovery", function () {
       makeUser({ _id: "user-jordan", name: "Jordan Lee", username: "jordanlee" }),
     ];
 
-    const res = await request(app).get("/api/users");
+    const res = await request(app).get("/api/users").set("Cookie", auth.cookie("user-alex"));
 
     expect(res.status).to.equal(200);
     expect(res.body).to.have.lengthOf(2);
@@ -61,19 +64,19 @@ describe("[Alp] MongoDB people discovery", function () {
   });
 
   it("only asks the database for complete profiles", async function () {
-    await request(app).get("/api/users");
+    await request(app).get("/api/users").set("Cookie", auth.cookie("user-alex"));
 
     expect(capturedFilter.profileComplete).to.equal(true);
   });
 
   it("excludes the signed in user from their own discovery", async function () {
-    await request(app).get("/api/users").set("Mock-User-Id", "user-alex");
+    await request(app).get("/api/users").set("Cookie", auth.cookie("user-alex"));
 
     expect(capturedFilter._id).to.deep.equal({ $ne: "user-alex" });
   });
 
   it("searches names and usernames without worrying about capital letters", async function () {
-    await request(app).get("/api/users").query({ search: "alex" });
+    await request(app).get("/api/users").set("Cookie", auth.cookie("user-alex")).query({ search: "alex" });
 
     expect(capturedFilter.$or).to.have.lengthOf(2);
     expect(capturedFilter.$or[0].name.$regex).to.equal("alex");
@@ -82,20 +85,20 @@ describe("[Alp] MongoDB people discovery", function () {
   });
 
   it("requires every selected interest to match", async function () {
-    await request(app).get("/api/users").query({ interest: ["Coffee", "Hiking"] });
+    await request(app).get("/api/users").set("Cookie", auth.cookie("user-alex")).query({ interest: ["Coffee", "Hiking"] });
 
     expect(capturedFilter.interests).to.deep.equal({ $all: ["Coffee", "Hiking"] });
   });
 
   it("returns an empty list when nobody matches", async function () {
-    const res = await request(app).get("/api/users").query({ search: "nobody" });
+    const res = await request(app).get("/api/users").set("Cookie", auth.cookie("user-alex")).query({ search: "nobody" });
 
     expect(res.status).to.equal(200);
     expect(res.body).to.deep.equal([]);
   });
 
   it("returns 400 for an interest that is not on the shared list", async function () {
-    const res = await request(app).get("/api/users").query({ interest: "Skydiving" });
+    const res = await request(app).get("/api/users").set("Cookie", auth.cookie("user-alex")).query({ interest: "Skydiving" });
 
     expect(res.status).to.equal(400);
     expect(res.body.error.code).to.equal("VALIDATION_ERROR");

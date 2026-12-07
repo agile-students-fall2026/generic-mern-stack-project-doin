@@ -1,24 +1,31 @@
+import { mockEventAuthentication } from "./helpers/eventAuth.js";
 
 import { expect } from "chai";
-import request from "supertest";
-import app from "../src/app.js";
+import { app, request } from "./helpers/http.js";
 import { resetStore, store } from "../src/data/store.js";
 
 describe("[Elize] Event Editing and Cancellation API #106", () => {
+  let auth;
+
   beforeEach(() => {
     resetStore();
+    auth = mockEventAuthentication(app);
+  });
+
+  afterEach(() => {
+    auth.restore();
   });
 
   const editEvent = (eventId, changes, userId = "user-alex") =>
     request(app)
       .patch(`/api/events/${eventId}`)
-      .set("Mock-User-Id", userId)
+      .set("Cookie", auth.cookie(userId))
       .send(changes);
 
   const cancelEvent = (eventId, userId = "user-alex") =>
     request(app)
       .delete(`/api/events/${eventId}`)
-      .set("Mock-User-Id", userId);
+      .set("Cookie", auth.cookie(userId));
 
   it("allows the organizer to edit event information", async () => {
     const response = await editEvent("event-1", {
@@ -73,7 +80,7 @@ describe("[Elize] Event Editing and Cancellation API #106", () => {
   });
 
   it("returns 404 for nonexistent events", async () => {
-    const response = await editEvent("missing-event", {
+    const response = await editEvent("event-missing", {
       title: "Not Found",
     });
 
@@ -167,7 +174,7 @@ describe("[Elize] Event Editing and Cancellation API #106", () => {
   });
 
   it("returns 404 when cancelling a nonexistent event", async () => {
-    const response = await cancelEvent("missing-event");
+    const response = await cancelEvent("event-missing");
 
     expect(response.status).to.equal(404);
   });

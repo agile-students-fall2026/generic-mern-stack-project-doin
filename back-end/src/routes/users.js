@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { store } from "../data/store.js";
-import { requireMockUser } from "../middleware/mockIdentity.js";
+import { requireAuth } from "../middleware/requireAuth.js";
 import User from "../models/User.js";
 import { serializePublicUser } from "../shared/serializers.js";
 import { parseInterestFilter, validateProfileFields } from "../shared/validation.js";
@@ -47,8 +47,8 @@ function readProfileFields(req, res, { usernameRequired }) {
   return fields;
 }
 
-router.get("/me", requireMockUser, (req, res) => {
-  res.set("Cache-Control", "no-store").json(serializePublicUser(req.currentUser));
+router.get("/me", requireAuth, (req, res) => {
+  res.json(req.currentUser);
 });
 
 // Treats search text as literal text when it becomes a database
@@ -65,7 +65,7 @@ function escapeRegExp(value) {
 // as one MongoDB query through the User model (#172), with the same
 // meaning the in-memory filters had. The query parameters are
 // checked by the shared validators before the query is built (#174).
-router.get("/", async (req, res) => {
+router.get("/", requireAuth, async (req, res) => {
   const { search, interest } = req.query;
   if (search !== undefined && typeof search !== "string") {
     return invalidInput(res, "Search must be text.");
@@ -75,8 +75,7 @@ router.get("/", async (req, res) => {
     return invalidInput(res, "Please choose interests from the shared list.");
   }
   const filter = { profileComplete: true };
-  const currentUserId = req.get("Mock-User-Id");
-  if (currentUserId) filter._id = { $ne: currentUserId };
+  filter._id = { $ne: req.currentUser.id };
   const text = typeof search === "string" ? search.trim() : "";
   if (text) {
     const pattern = escapeRegExp(text);
@@ -111,17 +110,17 @@ function profileStats(userId) {
 
 // Profile retrieval (#98), shared with person details (#99). The user
 // record comes from MongoDB through the User model (#171).
-router.get("/:userId", async (req, res) => {
+router.get("/:userId", requireAuth, async (req, res) => {
   const user = await User.findById(req.params.userId);
   if (!user) return userNotFound(res);
-  const profile = serializePublicUser(user.toJSON());
+  const profile = serializePublicUser(user);
   if (user.profileComplete) profile.stats = profileStats(user.id);
   return res.json(profile);
 });
 
-// Update a profile (#98). The acting user comes from the header, so a
+// Update a profile (#98). The acting user is the signed in user, so a
 // profile can only be updated by its owner.
-router.patch("/:userId", requireMockUser, async (req, res) => {
+router.patch("/:userId", requireAuth, async (req, res) => {
   const user = await User.findById(req.params.userId);
   if (!user) return userNotFound(res);
   if (user.id !== req.currentUser.id) {
@@ -134,14 +133,14 @@ router.patch("/:userId", requireMockUser, async (req, res) => {
   if (fields.username && (await usernameTaken(res, fields.username, user.id))) return undefined;
   Object.assign(user, fields);
   await user.save();
-  return res.json(serializePublicUser(user.toJSON()));
+  return res.json(serializePublicUser(user));
 });
 
 // Profile setup (#98) updates the record registration created, so it is
 // defined here with the other user routes and mounted at /api/profiles.
 const profilesRouter = Router();
 
-profilesRouter.post("/", requireMockUser, async (req, res) => {
+profilesRouter.post("/", requireAuth, async (req, res) => {
   const user = await User.findById(req.currentUser.id);
   if (!user) return userNotFound(res);
   const fields = readProfileFields(req, res, { usernameRequired: true });
@@ -149,8 +148,14 @@ profilesRouter.post("/", requireMockUser, async (req, res) => {
   if (fields.username && (await usernameTaken(res, fields.username, user.id))) return undefined;
   Object.assign(user, fields);
   user.profileComplete = true;
-  await user.save();
-  return res.json(serializePublicUser(user.toJSON()));
+  try {
+    // Hydrated defaults must not overwrite fields omitted from the request.
+    await user.save({ pathsToSave: [...Object.keys(fields), "profileComplete"] });
+  } catch (error) {
+    if (error.code === 11000 && error.keyPattern?.username === 1) return usernameConflict(res);
+    throw error;
+  }
+  return res.json(serializePublicUser(user));
 });
 
 export default router;

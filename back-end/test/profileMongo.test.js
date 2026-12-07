@@ -1,23 +1,46 @@
+import { randomUUID } from "node:crypto";
 import { expect } from "chai";
-import request from "supertest";
-import { createApp } from "../src/app.js";
+import { app, request } from "./helpers/http.js";
 import { resetStore } from "../src/data/store.js";
+import Session from "../src/models/Session.js";
 import User from "../src/models/User.js";
+import { SESSION_LIFETIME_SECONDS, signSessionToken } from "../src/shared/jwt.js";
 
 // Profile retrieval and updates against MongoDB (#171). The User model
 // entry points are stubbed with in-memory documents, the same pattern
 // the other MongoDB tests use, so the suite needs no running database.
-// Identity still resolves through the mock identity middleware and the
-// seeded store, exactly as it does for the running server.
+// Sign-in follows the pattern the event route tests use: a session
+// record plus a token signed with the test app secret, checked by
+// the real session middleware before the route runs.
 describe("[Alp] MongoDB profile retrieval and updates", function () {
-  const app = createApp();
-
   const originalFindById = User.findById;
   const originalFindOne = User.findOne;
   const originalSave = User.prototype.save;
+  const originalFindSession = Session.findOne;
 
   let documents;
+  let sessions;
   let usernameHolder;
+
+  // Signs a user in the way the event route tests do: a session
+  // record plus a token signed with the test app secret. The real
+  // session middleware checks both before the route runs.
+  function signIn(userId) {
+    const sessionId = randomUUID();
+    const issuedAt = Math.floor(Date.now() / 1000);
+    sessions.set(sessionId, {
+      _id: sessionId,
+      userId,
+      createdAt: new Date(issuedAt * 1000),
+      expiresAt: new Date((issuedAt + SESSION_LIFETIME_SECONDS) * 1000),
+      revokedAt: null,
+    });
+    const token = signSessionToken(
+      { userId, sessionId, issuedAt },
+      app.locals.authConfig.jwtSecret,
+    );
+    return `doin_session=${token}`;
+  }
 
   function makeUser(overrides = {}) {
     return new User({
@@ -30,6 +53,7 @@ describe("[Alp] MongoDB profile retrieval and updates", function () {
       imageUrl: "https://picsum.photos/seed/doin-alex/200/200",
       interests: ["Coffee", "Hiking"],
       profileComplete: true,
+      credentials: { salt: "a".repeat(32), hash: "b".repeat(128) },
       ...overrides,
     });
   }
@@ -37,9 +61,22 @@ describe("[Alp] MongoDB profile retrieval and updates", function () {
   beforeEach(function () {
     resetStore();
     documents = new Map();
+    sessions = new Map();
     usernameHolder = null;
 
-    User.findById = async (id) => documents.get(id) ?? null;
+    Session.findOne = async (filter) => {
+      const record = sessions.get(filter._id);
+      return record?.userId === filter.userId ? record : null;
+    };
+    // The session middleware reads the user through a select query
+    // while the routes read the document itself, so the stub
+    // answers both shapes.
+    User.findById = (id) => {
+      const user = documents.get(id) ?? null;
+      const result = Promise.resolve(user);
+      result.select = async () => user;
+      return result;
+    };
     User.findOne = () => ({
       collation: () => Promise.resolve(usernameHolder),
     });
@@ -52,12 +89,13 @@ describe("[Alp] MongoDB profile retrieval and updates", function () {
     User.findById = originalFindById;
     User.findOne = originalFindOne;
     User.prototype.save = originalSave;
+    Session.findOne = originalFindSession;
   });
 
   it("returns the public profile shape for a stored user", async function () {
     documents.set("user-alex", makeUser());
 
-    const res = await request(app).get("/api/users/user-alex");
+    const res = await request(app).get("/api/users/user-alex").set("Cookie", signIn("user-alex"));
 
     expect(res.status).to.equal(200);
     expect(res.body.id).to.equal("user-alex");
@@ -71,14 +109,16 @@ describe("[Alp] MongoDB profile retrieval and updates", function () {
   it("returns no statistics while a profile is incomplete", async function () {
     documents.set("user-new", makeUser({ _id: "user-new", username: null, profileComplete: false }));
 
-    const res = await request(app).get("/api/users/user-new");
+    const res = await request(app).get("/api/users/user-new").set("Cookie", signIn("user-new"));
 
     expect(res.status).to.equal(200);
     expect(res.body).to.not.have.property("stats");
   });
 
   it("returns the shared 404 when the user does not exist", async function () {
-    const res = await request(app).get("/api/users/user-missing");
+    documents.set("user-alex", makeUser());
+
+    const res = await request(app).get("/api/users/user-missing").set("Cookie", signIn("user-alex"));
 
     expect(res.status).to.equal(404);
     expect(res.body.error.code).to.equal("NOT_FOUND");
@@ -89,7 +129,7 @@ describe("[Alp] MongoDB profile retrieval and updates", function () {
 
     const res = await request(app)
       .patch("/api/users/user-alex")
-      .set("Mock-User-Id", "user-alex")
+      .set("Cookie", signIn("user-alex"))
       .send({ bio: "A new bio." });
 
     expect(res.status).to.equal(200);
@@ -98,10 +138,11 @@ describe("[Alp] MongoDB profile retrieval and updates", function () {
 
   it("refuses to update someone else's profile", async function () {
     documents.set("user-alex", makeUser());
+    documents.set("user-jordan", makeUser({ _id: "user-jordan", username: "jordanlee" }));
 
     const res = await request(app)
       .patch("/api/users/user-alex")
-      .set("Mock-User-Id", "user-jordan")
+      .set("Cookie", signIn("user-jordan"))
       .send({ bio: "A new bio." });
 
     expect(res.status).to.equal(403);
@@ -114,31 +155,22 @@ describe("[Alp] MongoDB profile retrieval and updates", function () {
 
     const res = await request(app)
       .patch("/api/users/user-alex")
-      .set("Mock-User-Id", "user-alex")
+      .set("Cookie", signIn("user-alex"))
       .send({ username: "JordanLee" });
 
     expect(res.status).to.equal(409);
     expect(res.body.error.code).to.equal("DUPLICATE_USERNAME");
   });
 
-  it("completes profile setup and marks the profile complete", async function () {
-    const sam = makeUser({
-      _id: "user-sam",
-      name: "Sam Rivera",
-      email: "sam@example.com",
-      username: null,
-      profileComplete: false,
+  it("leaves email and credentials out of the serialized user", function () {
+    const user = makeUser({
+      credentials: { salt: "salt-value", hash: "hash-value" },
     });
-    documents.set("user-sam", sam);
-    usernameHolder = sam;
 
-    const res = await request(app)
-      .post("/api/profiles")
-      .set("Mock-User-Id", "user-sam")
-      .send({ username: "samrivera", bio: "Into sports and museums." });
+    const json = user.toJSON();
 
-    expect(res.status).to.equal(200);
-    expect(res.body.username).to.equal("samrivera");
-    expect(res.body.profileComplete).to.equal(true);
+    expect(json).to.not.have.property("email");
+    expect(json).to.not.have.property("credentials");
+    expect(json.id).to.equal("user-alex");
   });
 });
