@@ -535,6 +535,94 @@ Run database integration tests with coverage:
 
 The integration tests are separated from ordinary unit tests because they require an active database connection. All testing commands preserve the fail-zero requirement.
 
+## Live Participation and Connection Integration Tests (#187)
+
+The participation and connection APIs are tested against an isolated MongoDB Atlas database using Mocha, Chai, Supertest, and c8.
+
+These integration tests use actual Mongoose models, persistent JWT sessions, and authenticated test users. Database operations are not mocked.
+
+### Test Files
+
+| File | Tests |
+|---|---:|
+| `test/integration/rsvp.test.js` | 16 |
+| `test/integration/my-events.test.js` | 15 |
+| `test/integration/connections.test.js` | 36 |
+| `test/integration/participation-persistence.test.js` | 7 |
+| **Total** | **74** |
+
+### Verified Behavior
+
+- RSVP and leave operations persist in MongoDB.
+- Duplicate registrations and event overbooking are prevented.
+- Concurrent RSVP and leave operations are handled atomically.
+- Legacy organizer attendance does not consume guest capacity.
+- Joined and Hosting filters return the correct persisted events.
+- Private participation and relationship endpoints enforce JWT authentication and authorization.
+- Concurrent connection requests cannot create duplicate active relationships.
+- MongoDB enforces the partial unique relationship index.
+- Relationship status transitions enforce sender and recipient permissions.
+- Both participants can disconnect and establish new connections.
+- Private user and internal database fields are excluded from API responses.
+- Participation, relationships, and JWT sessions persist across database reconnections.
+
+### Running the Tests
+
+Run all participation and connection integration tests:
+
+```bash
+npm run test:integration -- --grep '\[Maurice\] (Live RSVP Integration|Live My Events Integration|Live Connections Integration|Participation Persistence Integration)'
+```
+
+Run all Maurice-owned integration tests:
+
+```bash
+npm run test:integration -- --grep '\[Maurice\]'
+```
+
+Generate individual unit test coverage:
+
+```bash
+npm run test:coverage:individual -- --grep '\[Maurice\]'
+```
+
+Generate individual integration test coverage:
+
+```bash
+npm run test:integration:coverage -- --grep '\[Maurice\]'
+```
+
+### Test Results
+
+Verified December 7, 2026:
+
+- 74 new live participation and connection integration tests.
+- 91 total Maurice-owned integration tests passing.
+- Individual unit test line coverage: 67.86%.
+- Individual integration test line coverage: 63.61%.
+- Participation route unit test coverage: 100%.
+- Connection route unit and integration test coverage: 86.56%.
+
+Both individual coverage reports exceed the course's 10% requirement. Coverage percentages are measured separately and are not additive.
+
+### Database Safety
+
+All live integration tests reuse the verified database helpers introduced in #164. Tests require an isolated test database, clear records between test cases, preserve database indexes, and disconnect after execution.
+
+Shared development and production databases must never be used for integration testing.
+
+### Remaining Cross-Feature Verification
+
+The existing Sprint 2 event-and-relationship contract suite currently reports seven passing and three failing tests. The remaining failures involve legacy authentication in public profile statistics and connection workflows.
+
+The migrated integration tests independently verify disconnection, reconnection, relationship privacy, and participation behavior.
+
+Public profile statistics synchronization and remaining legacy contract migration require coordination with #189.
+
+Concurrent RSVP, event cancellation, and capacity-editing regression coverage requires coordination with #181.
+
+Database reconnection persistence has been verified. Complete backend process restart verification remains part of #189.
+
 ### Database Helpers
 
 Located in `test/helpers/database.js`:
