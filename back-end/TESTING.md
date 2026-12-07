@@ -78,11 +78,16 @@ Test both successful requests and error responses.
 
 ## Mock Data
 
-Legacy Sprint 2 tests use a shared in-memory data store.
-Migrated Sprint 3 integration tests use MongoDB through
+Application data lives in MongoDB through the Mongoose models.
+No route or model reads an in memory store anymore (#188), and
+profile statistics count the persisted connection and event
+records. Migrated Sprint 3 integration tests use MongoDB through
 the shared database testing helpers.
 
-Tests that modify or depend on store data should reset it before each test:
+Some legacy tests and the browser regression harness still use
+the seed fixtures in `src/data/store.js` as test data. Tests
+that modify or depend on that data should reset it before
+each test:
 
 ```javascript
 import { resetStore } from '../src/data/store.js'
