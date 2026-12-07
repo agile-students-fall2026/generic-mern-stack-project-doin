@@ -89,4 +89,49 @@ describe("[Alpartun] Backend configuration", () => {
     expect(() => validateConfig({ ...validEnv, MONGODB_URI: `invalid://${invalidValue}@example.invalid` }))
       .to.throw("MONGODB_URI").and.have.property("message").that.does.not.include(invalidValue);
   });
+
+  describe("[Maurice] Database Namespace Configuration", () => {
+  it("rejects development configuration targeting a test database", () => {
+    expect(() => validateConfig({
+      ...validEnv,
+      MONGODB_URI:
+        "mongodb://localhost:27017/doin_test_maurice",
+    })).to.throw("MONGODB_URI must not target a test database");
+  });
+
+  it("rejects test configuration targeting development data", () => {
+    expect(() => validateConfig({
+      ...validEnv,
+      NODE_ENV: "test",
+      TEST_MONGODB_URI:
+        "mongodb://localhost:27017/doin_dev",
+    })).to.throw("TEST_MONGODB_URI must target a doin_test database");
+  });
+
+  it("rejects different connection strings using a test namespace", () => {
+    expect(() => validateConfig({
+      ...validEnv,
+      NODE_ENV: "test",
+      MONGODB_URI:
+        "mongodb://localhost:27017/doin_test_maurice?retryWrites=true",
+      TEST_MONGODB_URI:
+        "mongodb://localhost:27017/doin_test_maurice",
+    })).to.throw("MONGODB_URI must not target a test database");
+  });
+
+  it("accepts separate development and test namespaces", () => {
+    const config = validateConfig({
+      ...validEnv,
+      NODE_ENV: "test",
+      MONGODB_URI:
+        "mongodb://localhost:27017/doin_dev",
+      TEST_MONGODB_URI:
+        "mongodb://localhost:27017/doin_test_maurice",
+    });
+
+    expect(config.mongoUri).to.equal(
+      "mongodb://localhost:27017/doin_test_maurice"
+    );
+  });
+});
 });

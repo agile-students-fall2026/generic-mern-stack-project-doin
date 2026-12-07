@@ -6,6 +6,7 @@ import {
   assertTestConnection,
   disconnectTestDatabase,
 } from "./helpers/database.js";
+import { createIntegrationApp } from "./helpers/integrationApp.js";
 
 describe("[Maurice] Database Safety", () => {
   const originalEnv = { ...process.env };
@@ -143,4 +144,24 @@ it("rejects an unverified connection object", () => {
 it("allows safe disconnection when no test connection exists", async () => {
   await disconnectTestDatabase();
   });
+it("rejects different URIs targeting the same test database", () => {
+  process.env.MONGODB_URI =
+    "mongodb://localhost:27017/doin_test_maurice?retryWrites=true";
+
+  expect(() => getTestDatabaseConfig())
+    .to.throw("Development URI must not target a test database");
+});
+
+it("rejects development URIs targeting another test database", () => {
+  process.env.MONGODB_URI =
+    "mongodb://localhost:27017/doin_test_alpartun";
+
+  expect(() => getTestDatabaseConfig())
+    .to.throw("Development URI must not target a test database");
+});
+
+it("rejects integration app creation without a verified connection", () => {
+  expect(() => createIntegrationApp())
+    .to.throw("No verified test database connection");
+});
 });

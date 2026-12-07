@@ -130,6 +130,44 @@ npm test -- --grep '\[Maurice\] Connection (Request Model|Status Transitions)'
 ```
 
 These tests require no running database. Live persistence, index enforcement, and concurrent request verification remain pending isolated MongoDB Atlas access.
+## Participation and Connection Validation (#186)
+
+Shared validation and authorization helpers are located in:
+
+- src/shared/participationValidation.js
+- src/middleware/participationAuthorization.js
+
+These helpers validate string identifiers, My Events filters, connection request statuses, resource ownership, relationship permissions, and event participation restrictions.
+
+Validation and authorization helpers return null when an operation is permitted or a structured error containing status, code, and message when rejected.
+
+Protected MongoDB routes must use requireAuth and derive the acting user's identity exclusively from req.currentUser.id.
+
+Relationship status transitions and capacity restrictions must also be enforced through atomic database operations.
+
+Run the focused tests:
+
+```bash
+npm test -- --grep '\[Maurice\] Participation and Connection'
+```
+
+These unit tests do not require a running MongoDB instance. Route-level JWT authorization and database concurrency verification are completed through the corresponding API implementation and integration testing tasks.
+
+## MongoDB Connections API (#185)
+
+The Connections API uses the shared ConnectionRequest and User models with JWT-based authentication.
+
+The focused API tests use test/helpers/connectionsDb.js to mock database operations while exercising real JWT verification, authorization middleware, schema validation, and Express routes.
+
+Run the Connections API tests:
+
+```bash
+npm test -- --grep '\[Maurice\] Connections API'
+```
+
+Tests cover request creation, incoming and outgoing requests, status transitions, accepted connections, disconnection, authorization, duplicate-key handling, and simulated concurrent operations.
+
+Actual MongoDB persistence, unique index enforcement, and concurrent database updates require isolated database integration testing through #164 and #187.
 
 ## Code Coverage
 
@@ -267,6 +305,170 @@ Use an individually assigned test database and restricted Atlas credentials. Ver
 
 The `.env.test` file must never be committed to version control.
 Never commit database credentials, connection strings containing credentials, or JWT secrets.
+
+## Database Testing and Seeding (#164)
+
+### Database Isolation
+
+Integration tests require a dedicated MongoDB test database. Each developer should use an isolated database named `doin_test` or `doin_test_<name>`.
+
+Database users should have `readWrite` permissions restricted to their assigned test database.
+
+### Local Configuration
+
+Create a `.env.test` file in the `back-end` directory containing:
+
+- `NODE_ENV=test`
+- `PORT=0`
+- `TEST_MONGODB_URI`
+- `JWT_SECRET`
+- `APP_ALLOWED_ORIGINS`
+
+The MongoDB connection string must explicitly include the test database name. Never commit database credentials or JWT secrets.
+
+### Running Tests
+
+Run focused database infrastructure unit tests:
+
+```bash
+npm test -- --grep '\[Maurice\] (Development Seeding|Database Fixtures|Database Model Fixtures|Database Safety|Authentication Helpers)'
+```
+
+Run live MongoDB integration tests:
+
+```bash
+npm run test:integration
+```
+
+Generate integration test coverage:
+
+```bash
+npm run test:integration:coverage
+```
+
+### Individual Integration Testing and Coverage
+
+Integration tests must be placed under `test/integration/` and include the developer's ownership marker in the Mocha `describe()` block.
+
+```javascript
+describe("[Alpartun] Authentication Integration", () => {
+  // Integration tests
+});
+```
+
+Run all integration tests:
+
+```bash
+npm run test:integration
+```
+
+Run integration tests belonging to a specific developer:
+
+```bash
+npm run test:integration -- --grep '\[Alpartun\]'
+```
+
+Run a specific integration test suite:
+
+```bash
+npm run test:integration -- --grep "Authentication Integration"
+```
+
+Run an individual test by its description:
+
+```bash
+npm run test:integration -- --grep "rejects expired JWTs"
+```
+
+Generate owner-filtered integration coverage:
+
+```bash
+npm run test:integration:coverage -- --grep '\[Alpartun\]'
+```
+
+Generate owner-filtered unit test coverage:
+
+```bash
+npm run test:coverage:individual -- --grep '\[Alpartun\]'
+```
+
+Replace `Alpartun` with your own name.
+
+Integration testing commands use `--fail-zero` to ensure that the command fails if no matching tests are executed.
+
+These conventions apply to:
+
+- Authentication and interests testing (#170)
+- Profile and discovery testing (#175)
+- Event API testing (#181)
+- Participation and connection testing (#187)
+
+### Database Namespace Isolation
+
+Development and production connection strings must not target reserved test database namespaces.
+
+Test database connection strings must explicitly target `doin_test` or `doin_test_<name>`.
+
+Different credentials or connection options do not constitute database isolation.
+
+The integration application can only be created after establishing a verified test database connection through `connectTestDatabase()`.
+
+### Seed Account Collision Handling
+
+Development seeding validates canonical user IDs, emails, and case-insensitive usernames against existing accounts before inserting fixtures.
+
+If a collision is detected:
+
+- Seeding stops with an error.
+- Existing accounts are not overwritten or deleted.
+- User IDs are not automatically remapped.
+- Dependent event and connection fixtures are not seeded.
+
+Matching seed accounts are preserved, including existing profile modifications.
+
+Development seeding should not run concurrently with account creation or modification.
+
+### Database Safety
+
+- Database testing requires `NODE_ENV=test`.
+- Test database names must follow the `doin_test` naming convention.
+- Test and development database connection strings must differ.
+- Database cleanup requires a verified test database connection.
+- Cleanup removes documents while preserving indexes.
+- Integration tests must never target shared development or production data.
+
+### Development Seeding
+
+Development fixtures can be inserted using:
+
+```bash
+npm run seed
+```
+
+Development seeding requires `NODE_ENV=development` and the `doin_dev` database.
+
+The seeding implementation:
+
+- Converts canonical fixture IDs to MongoDB `_id` fields.
+- Validates documents using Mongoose before insertion.
+- Executes document validation middleware.
+- Seeds users before events and connection requests.
+- Uses `$setOnInsert` and upserts to preserve existing records.
+- Supports repeated execution without duplicating fixture records.
+- Does not automatically reset the database during application startup.
+
+### Live Integration Test Coverage
+
+Live integration tests verify:
+
+- Database connectivity and persistence.
+- Safe database cleanup and index preservation.
+- JWT authentication with persistent sessions.
+- Rejection of revoked sessions and deleted users.
+- User and event fixture persistence.
+- Repeatable seeding without duplicate records.
+- Preservation of existing record modifications.
+- Canonical connection request pair keys.
 
 ### Testing Commands
 
