@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { store } from "../data/store.js";
-import { requireMockUser } from "../middleware/mockIdentity.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import User from "../models/User.js";
 import { serializePublicUser } from "../shared/serializers.js";
@@ -124,12 +123,20 @@ function readInterestFilter(query) {
   return normalizeInterests(parts);
 }
 
+// Treats search text as literal text when it becomes a database
+// pattern, so characters with a pattern meaning match themselves.
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 // Discover people (#99), with search and interest filtering (#100). Only
 // complete profiles can be discovered, and a signed in user never sees
 // their own profile in the list. The search text matches part of a name
 // or username without worrying about capital letters, and no match
-// simply returns an empty list.
-router.get("/", (req, res) => {
+// simply returns an empty list. The filters are built as one MongoDB
+// query through the User model (#172), with the same meaning the
+// in-memory filters had.
+router.get("/", requireAuth, async (req, res) => {
   const { search, interest } = req.query;
   if (search !== undefined && typeof search !== "string") {
     return invalidInput(res, "Search must be text.");
@@ -138,19 +145,19 @@ router.get("/", (req, res) => {
   if (!selected) {
     return invalidInput(res, "Please choose interests from the shared list.");
   }
-  const text = typeof search === "string" ? search.trim().toLowerCase() : "";
-  const currentUserId = req.get("Mock-User-Id");
-  const people = store.users
-    .filter((user) => user.profileComplete && user.id !== currentUserId)
-    .filter(
-      (user) =>
-        !text ||
-        user.name.toLowerCase().includes(text) ||
-        (user.username ?? "").toLowerCase().includes(text),
-    )
-    .filter((user) => selected.every((name) => user.interests.includes(name)))
-    .map(serializePublicUser);
-  return res.json(people);
+  const filter = { profileComplete: true };
+  filter._id = { $ne: req.currentUser.id };
+  const text = typeof search === "string" ? search.trim() : "";
+  if (text) {
+    const pattern = escapeRegExp(text);
+    filter.$or = [
+      { name: { $regex: pattern, $options: "i" } },
+      { username: { $regex: pattern, $options: "i" } },
+    ];
+  }
+  if (selected.length > 0) filter.interests = { $all: selected };
+  const people = await User.find(filter);
+  return res.json(people.map((user) => serializePublicUser(user.toJSON())));
 });
 
 // The profile statistics count connections and events. Those records
@@ -174,7 +181,7 @@ function profileStats(userId) {
 
 // Profile retrieval (#98), shared with person details (#99). The user
 // record comes from MongoDB through the User model (#171).
-router.get("/:userId", async (req, res) => {
+router.get("/:userId", requireAuth, async (req, res) => {
   const user = await User.findById(req.params.userId);
   if (!user) return userNotFound(res);
   const profile = serializePublicUser(user);
@@ -182,9 +189,9 @@ router.get("/:userId", async (req, res) => {
   return res.json(profile);
 });
 
-// Update a profile (#98). The acting user comes from the header, so a
+// Update a profile (#98). The acting user is the signed in user, so a
 // profile can only be updated by its owner.
-router.patch("/:userId", requireMockUser, async (req, res) => {
+router.patch("/:userId", requireAuth, async (req, res) => {
   const user = await User.findById(req.params.userId);
   if (!user) return userNotFound(res);
   if (user.id !== req.currentUser.id) {
