@@ -1,164 +1,303 @@
-
 import { Router } from "express";
-import { store } from "../data/store.js";
-import { requireMockUser } from "../middleware/mockIdentity.js";
 
-import { guestIds, serializeEvent } from "../shared/eventFields.js";
+import Event from "../models/Event.js";
+import User from "../models/User.js";
+
+import { requireAuth } from "../middleware/requireAuth.js";
+
+import {authorizeGuestParticipation,authorizeOwner,} from "../middleware/participationAuthorization.js";
+
+import {isValidEventId,isValidUserId,isValidMyEventsFilter,sendError,} from "../shared/participationValidation.js";
+
+import {serializeEvent,} from "../shared/serializers.js";
 
 const router = Router();
 
-// RSVP, Leave Event, and My Events routes will go here.
-router.post("/events/:eventId/rsvp", requireMockUser, (req, res) => {
-  const { eventId } = req.params;
-  const userId = req.currentUser.id;
-
-  // Find the event in our shared store
-  const event = store.events.find((e) => e.id === eventId);
-
-  if (!event) {
-    return res.status(404).json({
-      error: {
-        code: "NOT_FOUND",
-        message: "Event not found."
-      }
-    });
-  }
-
-  // Check whether the event is active
-  if (event.status !== "active") {
-    return res.status(409).json({
-      error: {
-        code: "EVENT_UNAVAILABLE",
-        message: "This event is not available for registration."
-      }
-    });
-  }
-
-  if (event.organizerId === userId) {
-    return res.status(403).json({
-      error: { code: "ORGANIZER_CANNOT_RSVP", message: "Hosts are separate from guests and cannot RSVP to their own events." }
-    });
-  }
-
-  // Prevent duplicate RSVPs
-  if (event.attendeeIds.includes(userId)) {
-    return res.status(409).json({
-      error: {
-        code: "ALREADY_REGISTERED",
-        message: "You have already joined this event."
-      }
-    });
-  }
-
-  // Check event capacity
-  if (guestIds(event).length >= event.capacity) {
-    return res.status(409).json({
-      error: {
-        code: "EVENT_FULL",
-        message: "This event is full."
-      }
-    });
-  }
-
-  // Add the user to the attendee list
-  event.attendeeIds.push(userId);
-
-  return res.status(200).json(serializeEvent(event));
-});
-
-
-router.delete("/events/:eventId/rsvp", requireMockUser, (req, res) => {
-  const { eventId } = req.params;
-  const userId = req.currentUser.id;
-
-  // Find the event
-  const event = store.events.find((e) => e.id === eventId);
-
-  if (!event) {
-    return res.status(404).json({
-      error: {
-        code: "NOT_FOUND",
-        message: "Event not found."
-      }
-    });
-  }
-
-  if (event.organizerId === userId) {
-    return res.status(403).json({
-      error: { code: "ORGANIZER_CANNOT_RSVP", message: "Hosts are separate from guests and cannot RSVP to their own events." }
-    });
-  }
-
-  // Check if the user joined the event
-  if (!event.attendeeIds.includes(userId)) {
-    return res.status(409).json({
-      error: {
-        code: "NOT_REGISTERED",
-        message: "You have not joined this event."
-      }
-    });
-  }
-
-  // Remove the user from the attendee list
-  event.attendeeIds = event.attendeeIds.filter(
-    (id) => id !== userId
+function sendRouteError(res, error) {
+  return sendError(
+    res,
+    error.status,
+    error.code,
+    error.message
   );
+}
 
-  return res.status(200).json(serializeEvent(event));
-});
-
-
-router.get("/users/:userId/events", requireMockUser, (req, res) => {
-  const { userId } = req.params;
-  const { type } = req.query;
-
-  // Check if the user exists
-  const user = store.users.find((u) => u.id === userId);
-
-  if (!user) {
-    return res.status(404).json({
-      error: {
-        code: "NOT_FOUND",
-        message: "User not found."
-      }
-    });
+function validateRsvp(event, userId) {
+  if (!event) {
+    return {
+      status: 404,
+      code: "NOT_FOUND",
+      message: "Event not found.",
+    };
   }
 
-  // Users can only view their own My Events
-  if (req.currentUser.id !== userId) {
-    return res.status(403).json({
-      error: {
-        code: "FORBIDDEN",
-        message: "You can only view your own events."
-      }
-    });
+  if (event.status !== "active") {
+    return {
+      status: 409,
+      code: "EVENT_UNAVAILABLE",
+      message:
+        "This event is not available for registration.",
+    };
   }
 
-  // Validate the event filter
-  if (type && type !== "joined" && type !== "hosting") {
-    return res.status(400).json({
-      error: {
-        code: "VALIDATION_ERROR",
-        message: "Invalid event filter."
-      }
-    });
+  const authorization =
+    authorizeGuestParticipation(event, userId);
+
+  if (authorization) {
+    return authorization;
   }
 
-  // Find active events the user joined or is hosting
-  const events = store.events.filter((event) => {
-  if (event.status !== "active") return false;
+  if (event.attendeeIds.includes(userId)) {
+    return {
+      status: 409,
+      code: "ALREADY_REGISTERED",
+      message: "You have already joined this event.",
+    };
+  }
 
-  const joined = guestIds(event).includes(userId);
-  const hosting = event.organizerId === userId;
+    const guestCount = event.attendeeIds.filter(
+    (id) => id !== event.organizerId
+  ).length;
 
-  if (type === "joined") return joined;
-  if (type === "hosting") return hosting;
+  if (guestCount >= event.capacity) {
+    return {
+      status: 409,
+      code: "EVENT_FULL",
+      message: "This event is full.",
+    };
+  }
 
-  return joined || hosting;
+  return null;
+}
 
-});
+// POST /api/events/:eventId/rsvp
+router.post(
+  "/events/:eventId/rsvp",
+  requireAuth,
+  async (req, res) => {
+    const { eventId } = req.params;
+    const userId = req.currentUser.id;
 
-return res.status(200).json(events.map(serializeEvent));
-});
+    if (!isValidEventId(eventId)) {
+      return sendError(
+        res,
+        400,
+        "VALIDATION_ERROR",
+        "Invalid event identifier."
+      );
+    }
+
+    const updatedEvent = await Event.findOneAndUpdate(
+      {
+        _id: eventId,
+
+        status: "active",
+
+        organizerId: {
+          $ne: userId,
+        },
+
+        attendeeIds: {
+          $ne: userId,
+        },
+
+        $expr: {
+  $lt: [
+    {
+      $size: {
+        $filter: {
+          input: "$attendeeIds",
+          as: "attendee",
+          cond: {
+            $ne: ["$$attendee", "$organizerId"],
+          },
+        },
+      },
+    },
+    "$capacity",
+  ],
+},
+      },
+      {
+        $addToSet: {
+          attendeeIds: userId,
+        },
+      },
+      {
+        returnDocument: "after",
+        runValidators: true,
+      }
+    );
+
+    if (updatedEvent) {
+      return res.status(200).json(
+        serializeEvent(updatedEvent)
+      );
+    }
+
+    // Determine why the conditional update failed.
+    const event = await Event.findById(eventId);
+
+    const error = validateRsvp(event, userId);
+
+    if (error) {
+      return sendRouteError(res, error);
+    }
+
+    return sendError(
+      res,
+      409,
+      "EVENT_CONFLICT",
+      "The event changed. Please try again."
+    );
+  }
+);
+
+
+// DELETE /api/events/:eventId/rsvp
+router.delete(
+  "/events/:eventId/rsvp",
+  requireAuth,
+  async (req, res) => {
+    const { eventId } = req.params;
+    const userId = req.currentUser.id;
+
+    if (!isValidEventId(eventId)) {
+      return sendError(
+        res,
+        400,
+        "VALIDATION_ERROR",
+        "Invalid event identifier."
+      );
+    }
+
+    const updatedEvent = await Event.findOneAndUpdate(
+      {
+        _id: eventId,
+
+        organizerId: {
+          $ne: userId,
+        },
+
+        attendeeIds: userId,
+      },
+      {
+        $pull: {
+          attendeeIds: userId,
+        },
+      },
+      {
+        returnDocument: "after",
+        runValidators: true,
+      }
+    );
+
+    if (updatedEvent) {
+      return res.status(200).json(
+        serializeEvent(updatedEvent)
+      );
+    }
+
+    const event = await Event.findById(eventId);
+
+    const authorization =
+      authorizeGuestParticipation(event, userId);
+
+    if (authorization) {
+      return sendRouteError(res, authorization);
+    }
+
+    if (!event.attendeeIds.includes(userId)) {
+      return sendError(
+        res,
+        409,
+        "NOT_REGISTERED",
+        "You have not joined this event."
+      );
+    }
+
+    return sendError(
+      res,
+      409,
+      "EVENT_CONFLICT",
+      "The event changed. Please try again."
+    );
+  }
+);
+
+
+// GET /api/users/:userId/events
+// Retrieve events joined or hosted by the current user.
+router.get(
+  "/users/:userId/events",
+  requireAuth,
+  async (req, res) => {
+    const { userId } = req.params;
+    const { type } = req.query;
+
+    if (!isValidUserId(userId)) {
+      return sendError(
+        res,
+        400,
+        "VALIDATION_ERROR",
+        "Invalid user identifier."
+      );
+    }
+
+    const user = await User.exists({
+      _id: userId,
+    });
+
+    if (!user) {
+      return sendError(
+        res,
+        404,
+        "NOT_FOUND",
+        "User not found."
+      );
+    }
+
+    const authorization = authorizeOwner(
+      req.currentUser.id,
+      userId,
+      "You can only view your own events."
+    );
+
+    if (authorization) {
+      return sendRouteError(res, authorization);
+    }
+
+    if (!isValidMyEventsFilter(type)) {
+      return sendError(
+        res,
+        400,
+        "VALIDATION_ERROR",
+        "Invalid event filter."
+      );
+    }
+
+    const filter = {
+      status: "active",
+    };
+
+    if (type === "joined") {
+      filter.attendeeIds = userId;
+      filter.organizerId = { $ne: userId };
+    } else if (type === "hosting") {
+      filter.organizerId = userId;
+    } else {
+      filter.$or = [
+        { organizerId: userId },
+        { attendeeIds: userId },
+      ];
+    }
+
+    const events = await Event.find(filter);
+
+    return res.status(200).json(
+      events.map(serializeEvent)
+    );
+  }
+);
 
 export default router;

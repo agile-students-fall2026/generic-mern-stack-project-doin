@@ -153,6 +153,47 @@ npm test -- --grep '\[Maurice\] Participation and Connection'
 
 These unit tests do not require a running MongoDB instance. Route-level JWT authorization and database concurrency verification are completed through the corresponding API implementation and integration testing tasks.
 
+## MongoDB RSVP and Leave API (#183)
+
+RSVP and leave operations use the shared Event model and verified JWT authentication.
+
+The API uses atomic conditional updates with $addToSet and $pull to prevent duplicate registrations, overbooking, and invalid attendance changes.
+
+The focused tests use test/helpers/participationDb.js to mock database operations while exercising the real Express routes and authentication middleware.
+
+Run the RSVP and leave tests:
+
+```bash
+npm test -- --grep '\[Maurice\] MongoDB RSVP API'
+```
+
+Tests cover successful participation, cancelled events, capacity restrictions, host restrictions, authentication, serialization, and simulated concurrent attendance updates.
+
+Live database concurrency and persistence verification remain part of isolated database integration testing through #164 and #187.
+
+## MongoDB My Events API (#184)
+
+My Events retrieves active events directly from the shared Event model using verified JWT authentication.
+
+The endpoint supports joined, hosting, and unfiltered results while enforcing private resource ownership and excluding cancelled events.
+
+The API tests reuse test/helpers/participationDb.js to exercise authentication, database query construction, event serialization, and participation consistency.
+
+Run the focused tests:
+
+```bash
+npm test -- --grep '\[Maurice\] MongoDB My Events API'
+```
+
+Run all MongoDB participation tests:
+
+```bash
+npm test -- --grep '\[Maurice\] MongoDB (RSVP|My Events) API'
+```
+
+Tests cover event filters, ownership restrictions, invalid identifiers, authentication, cancelled events, empty results, and consistency following RSVP and leave operations.
+
+Live database persistence, event management integration, and frontend compatibility remain part of final integration testing.
 ## MongoDB Connections API (#185)
 
 The Connections API uses the shared ConnectionRequest and User models with JWT-based authentication.
