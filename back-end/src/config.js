@@ -16,6 +16,7 @@ function validateMongoUri(value, name, requireDatabase = false) {
   if (requireDatabase && !database) {
     throw new Error(`${name} must explicitly name the test database.`);
   }
+  return database;
 }
 
 export function validateConfig(env) {
@@ -30,15 +31,39 @@ export function validateConfig(env) {
     throw new Error("PORT must be a decimal integer between 0 and 65535.");
   }
 
-  if (nodeEnv !== "test" || env.MONGODB_URI) {
-    validateMongoUri(env.MONGODB_URI, "MONGODB_URI");
+  const testDatabasePattern =
+  /^doin_test(?:_[a-zA-Z0-9_-]+)?$/;
+
+if (nodeEnv !== "test" || env.MONGODB_URI) {
+  const developmentDatabase = validateMongoUri(
+    env.MONGODB_URI,
+    "MONGODB_URI"
+  );
+
+  if (
+    testDatabasePattern.test(
+      decodeURIComponent(developmentDatabase ?? "").toLowerCase()
+    )
+  ) {
+    throw new Error(
+      "MONGODB_URI must not target a test database."
+    );
   }
-  if (nodeEnv === "test" || env.TEST_MONGODB_URI) {
-    validateMongoUri(env.TEST_MONGODB_URI, "TEST_MONGODB_URI", true);
-    if (env.TEST_MONGODB_URI === env.MONGODB_URI) {
-      throw new Error("TEST_MONGODB_URI must differ from MONGODB_URI.");
-    }
+}
+
+if (nodeEnv === "test" || env.TEST_MONGODB_URI) {
+  const testDatabase = validateMongoUri(
+    env.TEST_MONGODB_URI,
+    "TEST_MONGODB_URI",
+    true
+  );
+
+  if (!testDatabasePattern.test(testDatabase)) {
+    throw new Error(
+      "TEST_MONGODB_URI must target a doin_test database."
+    );
   }
+}
   const mongoUri = nodeEnv === "test" ? env.TEST_MONGODB_URI : env.MONGODB_URI;
 
   if (!/^[\da-f]{64}$/i.test(env.JWT_SECRET ?? "")) {
