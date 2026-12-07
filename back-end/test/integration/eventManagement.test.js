@@ -1,31 +1,65 @@
-import { mockEventAuthentication } from "./helpers/eventAuth.js";
-
 import { expect } from "chai";
-import { app, request } from "./helpers/http.js";
-import { resetStore, store } from "../src/data/store.js";
+import request from "supertest";
+import Event from "../../src/models/Event.js";
+import Session from "../../src/models/Session.js";
+import { authenticateRequest, createTestSession } from "../helpers/auth.js";
+import {
+  clearTestDatabase,
+  connectTestDatabase,
+  disconnectTestDatabase,
+} from "../helpers/database.js";
+import {
+  createAuthenticatedTestUser,
+  getEventFixtures,
+} from "../helpers/fixtures.js";
+import { createIntegrationApp } from "../helpers/integrationApp.js";
 
-describe("[Elize] Event Editing and Cancellation API #106", () => {
-  let auth;
+describe("[Elize] Event Editing and Cancellation API #106", function () {
+  this.timeout(30000);
 
-  beforeEach(() => {
-    resetStore();
-    auth = mockEventAuthentication(app);
+  let app;
+  let organizer;
+  let otherUser;
+  let organizerSession;
+  let otherSession;
+
+  before(async () => {
+    await connectTestDatabase();
+    app = createIntegrationApp();
   });
 
-  afterEach(() => {
-    auth.restore();
+  beforeEach(async () => {
+    await clearTestDatabase();
+
+    organizer = await createAuthenticatedTestUser();
+    otherUser = await createAuthenticatedTestUser();
+
+    organizerSession = await createTestSession(Session, organizer.id);
+    otherSession = await createTestSession(Session, otherUser.id);
+
+    await Event.insertMany(
+      getEventFixtures().map((event) => ({
+        ...event,
+        organizerId: organizer.id,
+      }))
+    );
+  });
+
+  after(async () => {
+    await disconnectTestDatabase();
   });
 
   const editEvent = (eventId, changes, userId = "user-alex") =>
-    request(app)
-      .patch(`/api/events/${eventId}`)
-      .set("Cookie", auth.cookie(userId))
-      .send(changes);
+    authenticateRequest(
+      request(app).patch(`/api/events/${eventId}`),
+      userId === "user-alex" ? organizerSession : otherSession
+    ).send(changes);
 
   const cancelEvent = (eventId, userId = "user-alex") =>
-    request(app)
-      .delete(`/api/events/${eventId}`)
-      .set("Cookie", auth.cookie(userId));
+    authenticateRequest(
+      request(app).delete(`/api/events/${eventId}`),
+      userId === "user-alex" ? organizerSession : otherSession
+    );
 
   it("allows the organizer to edit event information", async () => {
     const response = await editEvent("event-1", {
@@ -38,14 +72,14 @@ describe("[Elize] Event Editing and Cancellation API #106", () => {
     expect(response.body.location).to.equal("Brooklyn");
   });
 
-  it("updates the shared event store", async () => {
+  it("updates the event in MongoDB", async () => {
     const response = await editEvent("event-1", {
       description: "New description",
     });
 
     expect(response.status).to.equal(200);
-    expect(store.events.find((e) => e.id === "event-1")
-      .description).to.equal("New description");
+    const savedEvent = await Event.findById("event-1");
+    expect(savedEvent.description).to.equal("New description");
   });
 
   it("shows edited information through GET", async () => {
@@ -53,8 +87,10 @@ describe("[Elize] Event Editing and Cancellation API #106", () => {
       title: "Friday Tennis",
     });
 
-    const response = await request(app)
-      .get("/api/events/event-1");
+    const response = await authenticateRequest(
+      request(app).get("/api/events/event-1"),
+      organizerSession
+    );
 
     expect(response.status).to.equal(200);
     expect(response.body.title).to.equal("Friday Tennis");
@@ -74,6 +110,7 @@ describe("[Elize] Event Editing and Cancellation API #106", () => {
   it("requires authentication for editing", async () => {
     const response = await request(app)
       .patch("/api/events/event-1")
+      .set("Origin", "http://127.0.0.1:5173")
       .send({ title: "Unauthorized" });
 
     expect(response.status).to.equal(401);
@@ -88,14 +125,14 @@ describe("[Elize] Event Editing and Cancellation API #106", () => {
   });
 
   it("rejects impossible dates without changing the event", async () => {
-    const originalDate = store.events[0].date;
+    const originalDate = (await Event.findById("event-1")).date;
 
     const response = await editEvent("event-1", {
       date: "2026-02-30",
     });
 
     expect(response.status).to.equal(400);
-    expect(store.events[0].date).to.equal(originalDate);
+    expect((await Event.findById("event-1")).date).to.equal(originalDate);
   });
 
   it("rejects invalid time ranges", async () => {
@@ -131,7 +168,7 @@ describe("[Elize] Event Editing and Cancellation API #106", () => {
     });
 
     expect(response.status).to.equal(400);
-    expect(store.events[0].organizerId).to.equal("user-alex");
+    expect((await Event.findById("event-1")).organizerId).to.equal(organizer.id);
   });
 
   it("rejects empty updates", async () => {
@@ -145,13 +182,16 @@ describe("[Elize] Event Editing and Cancellation API #106", () => {
 
     expect(response.status).to.equal(200);
     expect(response.body.status).to.equal("cancelled");
-    expect(store.events[0].status).to.equal("cancelled");
+    expect((await Event.findById("event-1")).status).to.equal("cancelled");
   });
 
   it("removes cancelled events from active GET listings", async () => {
     await cancelEvent("event-1");
 
-    const response = await request(app).get("/api/events");
+    const response = await authenticateRequest(
+      request(app).get("/api/events"),
+      organizerSession
+    );
 
     expect(response.status).to.equal(200);
     expect(response.body.some(
@@ -163,12 +203,13 @@ describe("[Elize] Event Editing and Cancellation API #106", () => {
     const response = await cancelEvent("event-1", "user-jordan");
 
     expect(response.status).to.equal(403);
-    expect(store.events[0].status).to.equal("active");
+    expect((await Event.findById("event-1")).status).to.equal("active");
   });
 
   it("requires authentication for cancellation", async () => {
     const response = await request(app)
-      .delete("/api/events/event-1");
+      .delete("/api/events/event-1")
+      .set("Origin", "http://127.0.0.1:5173");
 
     expect(response.status).to.equal(401);
   });
