@@ -1,9 +1,8 @@
 const assert = require("node:assert/strict");
-const { once } = require("node:events");
 const { mkdir, mkdtemp, writeFile } = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
+const { startLegacyBrowserServer } = require("./legacy-browser-server.cjs");
 
 const root = path.resolve(__dirname, "../..");
 const clientDirectory = path.resolve(process.env.DOIN_CLIENT_DIR ?? path.join(root, "front-end/dist"));
@@ -40,7 +39,7 @@ async function test(name, run) {
 
 async function send(request, method, route, expected, data, userId) {
   const response = await request.fetch(origin + "/api" + route, {
-    method, data, headers: userId ? { "Mock-User-Id": userId } : {},
+    method, data, headers: { Origin: origin, ...(userId && { "Mock-User-Id": userId }) },
   });
   assert.equal(response.status(), expected, route);
   return response.json();
@@ -52,12 +51,9 @@ async function createProfile(context, name, username) {
   await send(context.request, "POST", "/profiles", 200, {
     username, location: "New York, NY", bio: "Coffee, sketchbooks, and slow weekends in the city.",
     interests: ["Coffee", "Art"],
-  }, user.id);
+  });
   const page = await context.newPage();
-  await page.goto(origin + "/login");
-  await page.locator("#login-email").fill(email);
-  await page.locator("#login-password").fill(password);
-  await button(page, "Log in").click();
+  await page.goto(origin + "/discover");
   await heading(page, "Discover People").waitFor();
   return { page, user };
 }
@@ -139,12 +135,11 @@ async function main() {
   output = process.env.DOIN_BROWSER_OUTPUT_DIR ?? await mkdtemp(path.join(os.tmpdir(), "doin-shared-ui-"));
   await mkdir(output, { recursive: true });
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
-  const { createApp } = await import(pathToFileURL(path.join(root, "back-end/src/app.js")));
-  const server = createApp({ clientDirectory }).listen(0, "127.0.0.1");
+  const testServer = await startLegacyBrowserServer(root, clientDirectory);
+  const { server } = testServer;
+  origin = testServer.origin;
   let browser;
   try {
-    await once(server, "listening");
-    origin = "http://127.0.0.1:" + server.address().port;
     browser = await chromium.launch({ headless: true });
     const options = { viewport: { width, height }, isMobile: true, hasTouch: true, locale: "en-US" };
     const contexts = await Promise.all([browser.newContext(options), browser.newContext(options)]);
@@ -380,13 +375,14 @@ async function main() {
     });
 
     await test("onboarding toast survives setup and clears on logout without native Popover support", async () => {
-      const page = await contexts[1].newPage();
+      const context = await browser.newContext(options);
+      const page = await context.newPage();
+      page.setDefaultTimeout(6500);
+      page.on("pageerror", (error) => errors.push(error.message));
       await page.addInitScript(() => { delete HTMLElement.prototype.showPopover; });
-      const user = await send(page.request, "POST", "/auth/register", 201, {
+      await send(context.request, "POST", "/auth/register", 201, {
         name: "Jamie Perez", email: "jamie@example.test", password,
       });
-      await page.goto(origin + "/login");
-      await page.evaluate((userId) => sessionStorage.setItem("doin.currentUserId", userId), user.id);
       await visit(page, "/setup-profile", "Set up your profile");
       await page.locator("#username").fill("jamieperez");
       await withResponse(page, "POST", "/profiles", 200, () => button(page, "Finish setup").click());
@@ -397,8 +393,9 @@ async function main() {
       await assertClearOfOverlay(page, page.getByRole("link", { name: "Edit Profile", exact: true }));
       await button(page, "Log Out").click();
       await toast.waitFor({ state: "hidden" });
+      await page.waitForURL(origin + "/");
       assert.equal(new URL(page.url()).pathname, "/");
-      await page.close();
+      await context.close();
     });
 
     for (const viewportWidth of [320, 375, 393, 430, 1280]) {

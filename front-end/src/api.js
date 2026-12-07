@@ -1,30 +1,36 @@
 
 const apiUrl = "/api";
-const currentUserKey = "doin.currentUserId";
+const sessionErrorCodes = new Set(["AUTH_REQUIRED", "TOKEN_EXPIRED", "SESSION_REVOKED", "INVALID_TOKEN"]);
+let authGeneration = 0;
+let sessionFailureHandler;
 
-export function currentUserId() {
-  return sessionStorage.getItem(currentUserKey);
+export function isSessionError(error) {
+  return error.status === 401 && sessionErrorCodes.has(error.code);
 }
 
-export function setCurrentUserId(userId) {
-  if (userId === null) {
-    sessionStorage.removeItem(currentUserKey);
-  } else {
-    sessionStorage.setItem(currentUserKey, userId);
-  }
+export function advanceAuthGeneration() {
+  authGeneration += 1;
 }
 
-async function request(path, { useMockUser = true, ...options } = {}) {
+export function listenForSessionFailures(handler) {
+  sessionFailureHandler = handler;
+  return () => {
+    if (sessionFailureHandler === handler) {
+      sessionFailureHandler = undefined;
+      advanceAuthGeneration();
+    }
+  };
+}
+
+async function request(path, { notifySessionFailure = true, ...options } = {}) {
+  const generation = authGeneration;
   const headers = new Headers(options.headers);
   if (options.body !== undefined) {
     headers.set("Content-Type", "application/json");
   }
-  const userId = useMockUser ? currentUserId() : null;
-  if (userId) headers.set("Mock-User-Id", userId);
-
   let response;
   try {
-    response = await fetch(apiUrl + path, { ...options, headers });
+    response = await fetch(apiUrl + path, { ...options, headers, credentials: "same-origin" });
   } catch (error) {
     if (options.signal?.aborted) throw error;
     throw new Error("Couldn't reach Doin. Check your connection and try again.", {
@@ -40,6 +46,9 @@ async function request(path, { useMockUser = true, ...options } = {}) {
     );
     error.status = response.status;
     error.code = data?.error?.code;
+    if (notifySessionFailure && generation === authGeneration && !options.signal?.aborted && isSessionError(error)) {
+      sessionFailureHandler?.(error);
+    }
     throw error;
   }
   return data;
@@ -54,7 +63,7 @@ export function registerAccount(fields, signal) {
     method: "POST",
     body: JSON.stringify(fields),
     signal,
-    useMockUser: false,
+    notifySessionFailure: false,
   });
 }
 
@@ -63,16 +72,20 @@ export function logIn(credentials, signal) {
     method: "POST",
     body: JSON.stringify(credentials),
     signal,
-    useMockUser: false,
+    notifySessionFailure: false,
   });
 }
 
 export function getMyUser(signal) {
-  return request("/users/me", { signal });
+  return request("/users/me", { signal, notifySessionFailure: false });
+}
+
+export function logOut() {
+  return request("/auth/logout", { method: "POST", notifySessionFailure: false });
 }
 
 export function getInterests(signal) {
-  return request("/interests", { signal, useMockUser: false });
+  return request("/interests", { signal, notifySessionFailure: false });
 }
 
 export function saveInterests(userId, interests, signal) {
@@ -140,11 +153,11 @@ export function getEvent(eventId, signal) {
 }
 
 export function getEventCategories(signal) {
-  return request("/events/categories", { signal });
+  return request("/events/categories", { signal, notifySessionFailure: false });
 }
 
 export function getTimeZones(signal) {
-  return request("/events/timezones", { signal });
+  return request("/events/timezones", { signal, notifySessionFailure: false });
 }
 
 export function searchEvents(filters = {}, signal) {

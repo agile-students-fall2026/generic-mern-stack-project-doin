@@ -1,11 +1,39 @@
+import { useState } from "react";
 import { Link } from "react-router";
 import { getUserById } from "../api";
+import { useAuth } from "../AuthContext";
 import Icon from "../Components/Icon";
 import UserProfile from "../Components/UserProfile";
 import useApiData from "../useApiData";
 
-export default function Profile({ userId, refreshKey, onLogout }) {
+export default function Profile({ userId, refreshKey }) {
+  const { logout, authPending } = useAuth();
+  const [logoutError, setLogoutError] = useState("");
   const { data: profile, loading, error, invalidate } = useApiData(userId, getUserById, refreshKey);
+
+  async function handleLogout() {
+    if (authPending) return;
+    setLogoutError("");
+    try {
+      await logout();
+    } catch (failure) {
+      setLogoutError(failure.message);
+    }
+  }
+
+  const logoutButton = (
+    <button
+      type="button"
+      className={`doin-button ${loading || error ? "doin-button--secondary" : "doin-button--danger-outline"}`}
+      onClick={handleLogout}
+      aria-busy={authPending}
+      disabled={authPending}
+    >
+      {authPending ? "Logging out…" : "Log Out"}
+    </button>
+  );
+  const logoutFeedback = logoutError && <p className="doin-field-error" role="alert">{logoutError}</p>;
+
   if (loading || error) {
     return (
       <main className="doin-page doin-page--app">
@@ -16,9 +44,8 @@ export default function Profile({ userId, refreshKey, onLogout }) {
               <p role="alert">{error}</p>
               <button type="button" className="doin-button doin-button--secondary" onClick={invalidate}>Retry profile</button>
             </div>}
-        <button type="button" className="doin-button doin-button--secondary" onClick={onLogout}>
-          Log Out
-        </button>
+        {logoutButton}
+        {logoutFeedback}
       </main>
     );
   }
@@ -39,8 +66,9 @@ export default function Profile({ userId, refreshKey, onLogout }) {
       </Link>
       <div className="user-profile-secondary-actions">
         <Link to="/my-events?tab=joined" className="doin-button doin-button--secondary">My Events</Link>
-        <button type="button" className="doin-button doin-button--danger-outline" onClick={onLogout}>Log Out</button>
+        {logoutButton}
       </div>
+      {logoutFeedback}
     </UserProfile>
   );
 }

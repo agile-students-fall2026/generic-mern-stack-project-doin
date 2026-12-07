@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { registerAccount } from "../api";
-import useSubmission from "../useSubmission";
+import { Link } from "react-router";
+import { useAuth } from "../AuthContext";
 import "./Auth.css";
 
-export default function Register({ onUserChange }) {
-  const navigate = useNavigate();
+export default function Register() {
+  const { register, authPending } = useAuth();
 
   const [formData, setFormData] = useState({
     fullName: "",
@@ -15,7 +14,7 @@ export default function Register({ onUserChange }) {
   });
 
   const [errors, setErrors] = useState({});
-  const { pending, error, setError, submit } = useSubmission();
+  const [error, setError] = useState("");
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -32,8 +31,9 @@ export default function Register({ onUserChange }) {
     setError("");
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+    if (authPending) return;
 
     const newErrors = {};
 
@@ -77,13 +77,12 @@ export default function Register({ onUserChange }) {
       email: formData.email.trim(),
       password,
     };
-    submit(
-      (signal) => registerAccount(fields, signal),
-      (user) => {
-        onUserChange(user);
-        navigate("/select-interests");
-      },
-    );
+    setError("");
+    try {
+      await register(fields);
+    } catch (failure) {
+      setError(failure.message);
+    }
   }
 
   return (
@@ -110,6 +109,7 @@ export default function Register({ onUserChange }) {
               placeholder="Your full name"
               autoComplete="name"
               value={formData.fullName}
+              disabled={authPending}
               onChange={handleChange}
               aria-invalid={Boolean(errors.fullName)}
               aria-describedby={errors.fullName ? "register-name-error" : undefined}
@@ -131,6 +131,7 @@ export default function Register({ onUserChange }) {
               placeholder="you@example.com"
               autoComplete="email"
               value={formData.email}
+              disabled={authPending}
               onChange={handleChange}
               aria-invalid={Boolean(errors.email)}
               aria-describedby={errors.email ? "register-email-error" : undefined}
@@ -152,6 +153,7 @@ export default function Register({ onUserChange }) {
               placeholder="At least 8 characters"
               autoComplete="new-password"
               value={formData.password}
+              disabled={authPending}
               onChange={handleChange}
               aria-invalid={Boolean(errors.password)}
               aria-describedby={errors.password ? "register-password-error" : undefined}
@@ -173,6 +175,7 @@ export default function Register({ onUserChange }) {
               placeholder="Enter your password again"
               autoComplete="new-password"
               value={formData.confirmPassword}
+              disabled={authPending}
               onChange={handleChange}
               aria-invalid={Boolean(errors.confirmPassword)}
               aria-describedby={errors.confirmPassword ? "register-confirm-error" : undefined}
@@ -190,10 +193,10 @@ export default function Register({ onUserChange }) {
             <button
               type="submit"
               className="doin-button doin-button--primary auth-primary-button"
-              aria-busy={pending}
-              disabled={pending}
+              aria-busy={authPending}
+              disabled={authPending}
             >
-              {pending ? "Creating account…" : "Continue"}
+              {authPending ? "Creating account…" : "Continue"}
             </button>
 
             <p className="auth-switch">
