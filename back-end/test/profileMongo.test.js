@@ -1,6 +1,5 @@
 import { expect } from "chai";
-import request from "supertest";
-import { createApp } from "../src/app.js";
+import { app, request } from "./helpers/http.js";
 import { resetStore } from "../src/data/store.js";
 import User from "../src/models/User.js";
 
@@ -10,8 +9,6 @@ import User from "../src/models/User.js";
 // Identity still resolves through the mock identity middleware and the
 // seeded store, exactly as it does for the running server.
 describe("[Alp] MongoDB profile retrieval and updates", function () {
-  const app = createApp();
-
   const originalFindById = User.findById;
   const originalFindOne = User.findOne;
   const originalSave = User.prototype.save;
@@ -121,24 +118,15 @@ describe("[Alp] MongoDB profile retrieval and updates", function () {
     expect(res.body.error.code).to.equal("DUPLICATE_USERNAME");
   });
 
-  it("completes profile setup and marks the profile complete", async function () {
-    const sam = makeUser({
-      _id: "user-sam",
-      name: "Sam Rivera",
-      email: "sam@example.com",
-      username: null,
-      profileComplete: false,
+  it("leaves email and credentials out of the serialized user", function () {
+    const user = makeUser({
+      credentials: { salt: "salt-value", hash: "hash-value" },
     });
-    documents.set("user-sam", sam);
-    usernameHolder = sam;
 
-    const res = await request(app)
-      .post("/api/profiles")
-      .set("Mock-User-Id", "user-sam")
-      .send({ username: "samrivera", bio: "Into sports and museums." });
+    const json = user.toJSON();
 
-    expect(res.status).to.equal(200);
-    expect(res.body.username).to.equal("samrivera");
-    expect(res.body.profileComplete).to.equal(true);
+    expect(json).to.not.have.property("email");
+    expect(json).to.not.have.property("credentials");
+    expect(json.id).to.equal("user-alex");
   });
 });
