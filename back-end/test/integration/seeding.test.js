@@ -16,13 +16,14 @@ import {
   getEventFixtures,
 } from "../../src/data/databaseFixtures.js";
 
-import { seedCollection } from "../../scripts/seed.js";
+import { seedCollection,assertNoUserSeedCollisions } from "../../scripts/seed.js";
 
 describe("[Maurice] Live Database Seeding", function () {
   this.timeout(30000);
 
   before(async () => {
     await connectTestDatabase();
+    await User.init();
   });
 
   beforeEach(async () => {
@@ -36,6 +37,88 @@ describe("[Maurice] Live Database Seeding", function () {
   after(async () => {
     await disconnectTestDatabase();
   });
+
+it("rejects an existing account with a conflicting seed email", async () => {
+  const [fixture] = getUserFixtures();
+
+  await User.create({
+    ...fixture,
+    _id: "user-existing-account",
+  });
+
+  try {
+    await assertNoUserSeedCollisions(User, [fixture]);
+  } catch (error) {
+    expect(error.message).to.equal(
+      "Seed user email conflicts with an existing account"
+    );
+
+    expect(await User.countDocuments()).to.equal(1);
+
+    expect(await User.findById(fixture._id))
+      .to.equal(null);
+
+    return;
+  }
+
+  expect.fail("Expected email collision to be rejected");
+});
+
+it("rejects an existing account with a conflicting seed ID", async () => {
+  const [fixture] = getUserFixtures();
+
+  await User.create({
+    ...fixture,
+    email: "existing@example.com",
+  });
+
+  try {
+    await assertNoUserSeedCollisions(User, [fixture]);
+  } catch (error) {
+    expect(error.message).to.equal(
+      "Seed user ID conflicts with an existing account"
+    );
+
+    const existing = await User
+      .findById(fixture._id)
+      .select("+email");
+
+    expect(existing.email).to.equal(
+      "existing@example.com"
+    );
+
+    expect(await User.countDocuments()).to.equal(1);
+
+    return;
+  }
+
+  expect.fail("Expected ID collision to be rejected");
+});
+
+it("allows reseeding matching accounts without overwriting changes", async () => {
+  const fixtures = getUserFixtures();
+
+  await assertNoUserSeedCollisions(User, fixtures);
+  await seedCollection(User, fixtures);
+
+  await User.updateOne(
+    { _id: fixtures[0]._id },
+    { $set: { name: "Updated Name" } }
+  );
+
+  await assertNoUserSeedCollisions(User, fixtures);
+  await seedCollection(User, fixtures);
+
+  const existing = await User.findById(
+    fixtures[0]._id
+  );
+
+  expect(existing.name).to.equal("Updated Name");
+
+  expect(await User.countDocuments())
+    .to.equal(fixtures.length);
+});
+
 
   it("persists canonical user fixtures", async () => {
     const fixtures = getUserFixtures();

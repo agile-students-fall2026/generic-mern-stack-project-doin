@@ -14,6 +14,65 @@ export function assertSafeDevelopmentDatabase(databaseName) {
     throw new Error("Development seeding requires the doin_dev database");
   }
 }
+export async function assertNoUserSeedCollisions(
+  User,
+  documents
+) {
+  for (const document of documents) {
+    const candidate = new User(document);
+
+    await candidate.validate();
+
+    const existingById = await User
+      .findById(candidate._id)
+      .select("+email +credentials");
+
+    if (
+      existingById &&
+      (
+        existingById.email !== candidate.email ||
+        existingById.credentials
+      )
+    ) {
+      throw new Error(
+        "Seed user ID conflicts with an existing account"
+      );
+    }
+
+    const existingByEmail = await User.findOne({
+      email: candidate.email,
+    });
+
+    if (
+      existingByEmail &&
+      existingByEmail._id !== candidate._id
+    ) {
+      throw new Error(
+        "Seed user email conflicts with an existing account"
+      );
+    }
+
+    if (candidate.username) {
+      const existingByUsername = await User
+        .findOne({
+          username: candidate.username,
+        })
+        .collation({
+          locale: "en",
+          strength: 2,
+        });
+
+      if (
+        existingByUsername &&
+        existingByUsername._id !== candidate._id
+      ) {
+        throw new Error(
+          "Seed username conflicts with an existing account"
+        );
+      }
+    }
+  }
+}
 
 export async function seedCollection(Model, documents) {
   for (const document of documents) {
@@ -57,8 +116,16 @@ export async function seedDevelopmentDatabase({
   ) {
     throw new Error("Models must use the same database connection");
   }
+  const userFixtures = getUserFixtures();
 
-  await seedCollection(User, getUserFixtures());
+await User.init();
+
+await assertNoUserSeedCollisions(
+  User,
+  userFixtures
+);
+
+await seedCollection(User, userFixtures);
   await seedCollection(Event, getEventFixtures());
   await seedCollection(
     ConnectionRequest,

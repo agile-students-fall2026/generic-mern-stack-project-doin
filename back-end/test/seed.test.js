@@ -4,6 +4,7 @@ import {
   seedCollection,
   seedDevelopmentDatabase,
   assertSafeDevelopmentDatabase,
+  assertNoUserSeedCollisions,
 } from "../scripts/seed.js";
 
 describe("[Maurice] Development Seeding", () => {
@@ -142,24 +143,43 @@ describe("[Maurice] Development Seeding", () => {
     };
 
     const createModel = (name) => {
-      return class Model {
-        static db = connection;
+  return class Model {
+    static db = connection;
 
-        constructor(document) {
-          this.document = document;
-        }
+    constructor(document) {
+      Object.assign(this, document);
+      this.document = document;
+    }
 
-        async validate() {}
+    async validate() {}
 
-        toObject() {
-          return this.document;
-        }
+    toObject() {
+      return this.document;
+    }
 
-        static async updateOne() {
-          calls.push(name);
-        }
+    static async init() {}
+
+    static findById() {
+      return {
+        select: async () => null,
       };
-    };
+    }
+
+    static findOne() {
+      return {
+        then(resolve, reject) {
+          return Promise.resolve(null).then(resolve, reject);
+        },
+
+        collation: async () => null,
+      };
+    }
+
+    static async updateOne() {
+      calls.push(name);
+    }
+  };
+};
 
     await seedDevelopmentDatabase({
       User: createModel("User"),
@@ -193,4 +213,229 @@ describe("[Maurice] Development Seeding", () => {
 
     expect.fail("Expected development seeding to be rejected");
   });
+
+
+describe("[Maurice] Seed Account Collisions", () => {
+  const fixture = {
+    _id: "user-alex",
+    name: "Alex Morgan",
+    email: "alex@example.com",
+    username: "alex",
+  };
+
+  function createMockUser(accounts = []) {
+    return class User {
+      constructor(document) {
+        Object.assign(this, document);
+        this.email = this.email.trim().toLowerCase();
+      }
+
+      async validate() {}
+
+      static findById(id) {
+        return {
+          select: async () =>
+            accounts.find(account => account._id === id)
+              ?? null,
+        };
+      }
+
+      static findOne(filter) {
+        const match = accounts.find(account => {
+          if (filter.email) {
+            return account.email === filter.email;
+          }
+
+          if (filter.username) {
+            return account.username?.toLowerCase() ===
+              filter.username.toLowerCase();
+          }
+
+          return false;
+        }) ?? null;
+
+        return {
+          then(resolve, reject) {
+            return Promise.resolve(match)
+              .then(resolve, reject);
+          },
+
+          collation: async () => match,
+        };
+      }
+    };
+  }
+
+  async function expectCollision(User, message) {
+    try {
+      await assertNoUserSeedCollisions(User, [fixture]);
+    } catch (error) {
+      expect(error.message).to.equal(message);
+      return;
+    }
+
+    expect.fail("Expected seed collision to be rejected");
+  }
+
+  it("accepts a new seed account", async () => {
+    await assertNoUserSeedCollisions(
+      createMockUser(),
+      [fixture]
+    );
+  });
+
+  it("accepts an existing matching seed account", async () => {
+    const User = createMockUser([
+      {
+        ...fixture,
+        name: "Updated Name",
+      },
+    ]);
+
+    await assertNoUserSeedCollisions(User, [fixture]);
+  });
+
+  it("rejects an existing ID with a different email", async () => {
+    const User = createMockUser([
+      {
+        ...fixture,
+        email: "different@example.com",
+      },
+    ]);
+
+    await expectCollision(
+      User,
+      "Seed user ID conflicts with an existing account"
+    );
+  });
+
+  it("rejects a registered account using the seed ID", async () => {
+    const User = createMockUser([
+      {
+        ...fixture,
+        credentials: {
+          salt: "test-salt",
+          hash: "test-hash",
+        },
+      },
+    ]);
+
+    await expectCollision(
+      User,
+      "Seed user ID conflicts with an existing account"
+    );
+  });
+
+  it("rejects an existing email under a different ID", async () => {
+    const User = createMockUser([
+      {
+        ...fixture,
+        _id: "user-existing",
+      },
+    ]);
+
+    await expectCollision(
+      User,
+      "Seed user email conflicts with an existing account"
+    );
+  });
+
+  it("rejects a username owned by another account", async () => {
+    const User = createMockUser([
+      {
+        _id: "user-existing",
+        email: "existing@example.com",
+        username: "alex",
+      },
+    ]);
+
+    await expectCollision(
+      User,
+      "Seed username conflicts with an existing account"
+    );
+  });
+
+  it("rejects case-insensitive username collisions", async () => {
+    const User = createMockUser([
+      {
+        _id: "user-existing",
+        email: "existing@example.com",
+        username: "ALEX",
+      },
+    ]);
+
+    await expectCollision(
+      User,
+      "Seed username conflicts with an existing account"
+    );
+  });
+});
+it("prevents dependent seeding when a user collision occurs", async () => {
+  const writes = [];
+
+  const connection = {
+    name: "doin_dev",
+    readyState: 1,
+  };
+
+  class User {
+    static db = connection;
+
+    constructor(document) {
+      Object.assign(this, document);
+    }
+
+    async validate() {}
+
+    static async init() {}
+
+    static findById(id) {
+      return {
+        select: async () => ({
+          _id: id,
+          email: "conflicting@example.com",
+        }),
+      };
+    }
+
+    static async updateOne() {
+      writes.push("User");
+    }
+  }
+
+  class Event {
+    static db = connection;
+
+    static async updateOne() {
+      writes.push("Event");
+    }
+  }
+
+  class ConnectionRequest {
+    static db = connection;
+
+    static async updateOne() {
+      writes.push("ConnectionRequest");
+    }
+  }
+
+  try {
+    await seedDevelopmentDatabase({
+      User,
+      Event,
+      ConnectionRequest,
+    });
+  } catch (error) {
+    expect(error.message).to.equal(
+      "Seed user ID conflicts with an existing account"
+    );
+
+    expect(writes).to.deep.equal([]);
+
+    return;
+  }
+
+  expect.fail("Expected seeding to stop after a collision");
+});
+
 });

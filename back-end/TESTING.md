@@ -346,6 +346,88 @@ Generate integration test coverage:
 npm run test:integration:coverage
 ```
 
+### Individual Integration Testing and Coverage
+
+Integration tests must be placed under `test/integration/` and include the developer's ownership marker in the Mocha `describe()` block.
+
+```javascript
+describe("[Alpartun] Authentication Integration", () => {
+  // Integration tests
+});
+```
+
+Run all integration tests:
+
+```bash
+npm run test:integration
+```
+
+Run integration tests belonging to a specific developer:
+
+```bash
+npm run test:integration -- --grep '\[Alpartun\]'
+```
+
+Run a specific integration test suite:
+
+```bash
+npm run test:integration -- --grep "Authentication Integration"
+```
+
+Run an individual test by its description:
+
+```bash
+npm run test:integration -- --grep "rejects expired JWTs"
+```
+
+Generate owner-filtered integration coverage:
+
+```bash
+npm run test:integration:coverage -- --grep '\[Alpartun\]'
+```
+
+Generate owner-filtered unit test coverage:
+
+```bash
+npm run test:coverage:individual -- --grep '\[Alpartun\]'
+```
+
+Replace `Alpartun` with your own name.
+
+Integration testing commands use `--fail-zero` to ensure that the command fails if no matching tests are executed.
+
+These conventions apply to:
+
+- Authentication and interests testing (#170)
+- Profile and discovery testing (#175)
+- Event API testing (#181)
+- Participation and connection testing (#187)
+
+### Database Namespace Isolation
+
+Development and production connection strings must not target reserved test database namespaces.
+
+Test database connection strings must explicitly target `doin_test` or `doin_test_<name>`.
+
+Different credentials or connection options do not constitute database isolation.
+
+The integration application can only be created after establishing a verified test database connection through `connectTestDatabase()`.
+
+### Seed Account Collision Handling
+
+Development seeding validates canonical user IDs, emails, and case-insensitive usernames against existing accounts before inserting fixtures.
+
+If a collision is detected:
+
+- Seeding stops with an error.
+- Existing accounts are not overwritten or deleted.
+- User IDs are not automatically remapped.
+- Dependent event and connection fixtures are not seeded.
+
+Matching seed accounts are preserved, including existing profile modifications.
+
+Development seeding should not run concurrently with account creation or modification.
+
 ### Database Safety
 
 - Database testing requires `NODE_ENV=test`.

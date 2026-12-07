@@ -34,11 +34,30 @@ export function getTestDatabaseConfig() {
 
   assertSafeTestDatabase(databaseName);
 
-  if (uri === process.env.MONGODB_URI) {
-    throw new Error("Test and development database URIs must differ");
-  }
+if (uri === process.env.MONGODB_URI) {
+  throw new Error("Test and development database URIs must differ");
+}
 
-  return { uri, databaseName };
+if (process.env.MONGODB_URI) {
+  const developmentMatch =
+    /^mongodb(?:\+srv)?:\/\/[^/?#\s]+\/([^/?#\s]+)(?:\?[^#\s]*)?$/
+      .exec(process.env.MONGODB_URI);
+
+  const developmentDatabase = decodeURIComponent(
+    developmentMatch?.[1] ?? ""
+  ).toLowerCase();
+
+  if (
+    /^doin_test(?:_[a-zA-Z0-9_-]+)?$/
+      .test(developmentDatabase)
+  ) {
+    throw new Error(
+      "Development URI must not target a test database"
+    );
+  }
+}
+
+return { uri, databaseName };
 }
 
 
