@@ -1,19 +1,35 @@
-import { mockEventAuthentication } from "./helpers/eventAuth.js";
-
 import { expect } from "chai";
-import { app, request } from "./helpers/http.js";
-import { resetStore, store } from "../src/data/store.js";
+import request from "supertest";
+import Event from "../../src/models/Event.js";
+import Session from "../../src/models/Session.js";
+import { authenticateRequest, createTestSession } from "../helpers/auth.js";
+import {
+  clearTestDatabase,
+  connectTestDatabase,
+  disconnectTestDatabase,
+} from "../helpers/database.js";
+import { createAuthenticatedTestUser } from "../helpers/fixtures.js";
+import { createIntegrationApp } from "../helpers/integrationApp.js";
+describe("[Elize] Event Creation API #105", function () {
+  this.timeout(30000);
 
-describe("[Elize] Event Creation API #105", () => {
-  let auth;
+  let app;
+  let user;
+  let session;
 
-  beforeEach(() => {
-    resetStore();
-    auth = mockEventAuthentication(app);
+  before(async () => {
+    await connectTestDatabase();
+    app = createIntegrationApp();
   });
 
-  afterEach(() => {
-    auth.restore();
+  beforeEach(async () => {
+    await clearTestDatabase();
+    user = await createAuthenticatedTestUser();
+    session = await createTestSession(Session, user.id);
+  });
+
+  after(async () => {
+    await disconnectTestDatabase();
   });
 
   const validEvent = {
@@ -27,18 +43,18 @@ describe("[Elize] Event Creation API #105", () => {
     capacity: 10,
   };
 
-  const createEvent = (data, userId = "user-alex") =>
-    request(app)
-      .post("/api/events")
-      .set("Cookie", auth.cookie(userId))
-      .send(data);
+  const createEvent = (data) =>
+  authenticateRequest(
+    request(app).post("/api/events"),
+    session
+  ).send(data);
 
   it("creates an event and returns 201", async () => {
     const response = await createEvent(validEvent);
 
     expect(response.status).to.equal(201);
     expect(response.body.title).to.equal("Coffee Meetup");
-    expect(response.body.organizerId).to.equal("user-alex");
+    expect(response.body.organizerId).to.equal(user.id);
     expect(response.body.status).to.equal("active");
     expect(response.body.attendeeIds).to.deep.equal([]);
   });
@@ -52,21 +68,24 @@ describe("[Elize] Event Creation API #105", () => {
     expect(first.body.id).to.not.equal(second.body.id);
   });
 
-  it("saves created events in the shared store", async () => {
+    it("saves created events in MongoDB", async () => {
     const response = await createEvent(validEvent);
 
     expect(response.status).to.equal(201);
 
-    const savedEvent = store.events.find(
-      (event) => event.id === response.body.id
-    );
+    const savedEvent = await Event.findById(response.body.id);
 
-    expect(savedEvent).to.deep.equal(response.body);
+    expect(savedEvent).to.not.equal(null);
+    expect(savedEvent.title).to.equal(response.body.title);
+    expect(savedEvent.organizerId).to.equal(user.id);
+    expect(savedEvent.status).to.equal("active");
+    expect(savedEvent.attendeeIds).to.deep.equal([]);
   });
 
   it("requires a verified JWT session", async () => {
     const response = await request(app)
       .post("/api/events")
+      .set("Origin", process.env.APP_ALLOWED_ORIGINS.split(",")[0].trim())
       .send(validEvent);
 
     expect(response.status).to.equal(401);
@@ -79,7 +98,7 @@ describe("[Elize] Event Creation API #105", () => {
     });
 
     expect(response.status).to.equal(201);
-    expect(response.body.organizerId).to.equal("user-alex");
+    expect(response.body.organizerId).to.equal(user.id);
   });
 
   it("rejects missing required fields", async () => {
@@ -167,6 +186,40 @@ describe("[Elize] Event Creation API #105", () => {
 
     expect(response.status).to.equal(400);
     expect(response.body.error.code).to.equal("VALIDATION_ERROR");
+  });
+
+    it("uses default values when optional fields are omitted", async () => {
+    const { capacity, ...data } = validEvent;
+    const response = await createEvent(data);
+
+    expect(response.status).to.equal(201);
+    expect(response.body.capacity).to.equal(20);
+    expect(response.body.timezone).to.equal("America/New_York");
+    expect(response.body.status).to.equal("active");
+    expect(response.body.attendeeIds).to.deep.equal([]);
+  });
+
+  it("rejects invalid capacity values", async () => {
+    for (const capacity of [0, -1, 2.5]) {
+      const response = await createEvent({
+        ...validEvent,
+        capacity,
+      });
+
+      expect(response.status).to.equal(400);
+    }
+  });
+
+  it("rejects invalid categories without creating an event", async () => {
+    const count = await Event.countDocuments();
+
+    const response = await createEvent({
+      ...validEvent,
+      category: "InvalidCategory",
+    });
+
+    expect(response.status).to.equal(400);
+    expect(await Event.countDocuments()).to.equal(count);
   });
   });
 
