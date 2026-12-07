@@ -17,14 +17,19 @@ export function assertSafeDevelopmentDatabase(databaseName) {
 
 export async function seedCollection(Model, documents) {
   for (const document of documents) {
-    const { _id, ...fields } = document;
+    const candidate = new Model(document);
+
+    await candidate.validate();
+
+    const { _id, ...fields } = candidate.toObject();
 
     await Model.updateOne(
       { _id },
       { $setOnInsert: fields },
       {
         upsert: true,
-        runValidators: true,
+        runValidators: false,
+        setDefaultsOnInsert: false,
       }
     );
   }

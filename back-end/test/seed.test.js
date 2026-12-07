@@ -1,3 +1,4 @@
+
 import { expect } from "chai";
 import {
   seedCollection,
@@ -19,9 +20,21 @@ describe("[Maurice] Development Seeding", () => {
   it("uses upsert without overwriting existing documents", async () => {
     const calls = [];
 
-    const Model = {
-      updateOne: async (...args) => calls.push(args),
-    };
+    class Model {
+      constructor(document) {
+        this.document = document;
+      }
+
+      async validate() {}
+
+      toObject() {
+        return this.document;
+      }
+
+      static async updateOne(...args) {
+        calls.push(args);
+      }
+    }
 
     await seedCollection(Model, [
       { _id: "user-test", name: "Test User" },
@@ -31,9 +44,65 @@ describe("[Maurice] Development Seeding", () => {
       [
         { _id: "user-test" },
         { $setOnInsert: { name: "Test User" } },
-        { upsert: true, runValidators: true },
+        {
+          upsert: true,
+          runValidators: false,
+          setDefaultsOnInsert: false,
+        },
       ],
     ]);
+  });
+
+  it("validates documents before writing", async () => {
+    const calls = [];
+
+    class Model {
+      constructor(document) {
+        this.document = document;
+      }
+
+      async validate() {
+        calls.push("validate");
+      }
+
+      toObject() {
+        return this.document;
+      }
+
+      static async updateOne() {
+        calls.push("write");
+      }
+    }
+
+    await seedCollection(Model, [
+      { _id: "user-test", name: "Test User" },
+    ]);
+
+    expect(calls).to.deep.equal(["validate", "write"]);
+  });
+
+  it("does not write invalid documents", async () => {
+    let writes = 0;
+
+    class Model {
+      async validate() {
+        throw new Error("Invalid fixture");
+      }
+
+      static async updateOne() {
+        writes++;
+      }
+    }
+
+    try {
+      await seedCollection(Model, [{ _id: "invalid" }]);
+    } catch (error) {
+      expect(error.message).to.equal("Invalid fixture");
+      expect(writes).to.equal(0);
+      return;
+    }
+
+    expect.fail("Expected validation to fail");
   });
 
   it("accepts the development database", () => {
@@ -55,11 +124,11 @@ describe("[Maurice] Development Seeding", () => {
   });
 
   it("does not perform writes for empty fixtures", async () => {
-    const Model = {
-      updateOne: async () => {
+    class Model {
+      static async updateOne() {
         throw new Error("Unexpected database write");
-      },
-    };
+      }
+    }
 
     await seedCollection(Model, []);
   });
@@ -72,10 +141,25 @@ describe("[Maurice] Development Seeding", () => {
       readyState: 1,
     };
 
-    const createModel = (name) => ({
-      db: connection,
-      updateOne: async () => calls.push(name),
-    });
+    const createModel = (name) => {
+      return class Model {
+        static db = connection;
+
+        constructor(document) {
+          this.document = document;
+        }
+
+        async validate() {}
+
+        toObject() {
+          return this.document;
+        }
+
+        static async updateOne() {
+          calls.push(name);
+        }
+      };
+    };
 
     await seedDevelopmentDatabase({
       User: createModel("User"),

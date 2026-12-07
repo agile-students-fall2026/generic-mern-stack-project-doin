@@ -306,6 +306,88 @@ Use an individually assigned test database and restricted Atlas credentials. Ver
 The `.env.test` file must never be committed to version control.
 Never commit database credentials, connection strings containing credentials, or JWT secrets.
 
+## Database Testing and Seeding (#164)
+
+### Database Isolation
+
+Integration tests require a dedicated MongoDB test database. Each developer should use an isolated database named `doin_test` or `doin_test_<name>`.
+
+Database users should have `readWrite` permissions restricted to their assigned test database.
+
+### Local Configuration
+
+Create a `.env.test` file in the `back-end` directory containing:
+
+- `NODE_ENV=test`
+- `PORT=0`
+- `TEST_MONGODB_URI`
+- `JWT_SECRET`
+- `APP_ALLOWED_ORIGINS`
+
+The MongoDB connection string must explicitly include the test database name. Never commit database credentials or JWT secrets.
+
+### Running Tests
+
+Run focused database infrastructure unit tests:
+
+```bash
+npm test -- --grep '\[Maurice\] (Development Seeding|Database Fixtures|Database Model Fixtures|Database Safety|Authentication Helpers)'
+```
+
+Run live MongoDB integration tests:
+
+```bash
+npm run test:integration
+```
+
+Generate integration test coverage:
+
+```bash
+npm run test:integration:coverage
+```
+
+### Database Safety
+
+- Database testing requires `NODE_ENV=test`.
+- Test database names must follow the `doin_test` naming convention.
+- Test and development database connection strings must differ.
+- Database cleanup requires a verified test database connection.
+- Cleanup removes documents while preserving indexes.
+- Integration tests must never target shared development or production data.
+
+### Development Seeding
+
+Development fixtures can be inserted using:
+
+```bash
+npm run seed
+```
+
+Development seeding requires `NODE_ENV=development` and the `doin_dev` database.
+
+The seeding implementation:
+
+- Converts canonical fixture IDs to MongoDB `_id` fields.
+- Validates documents using Mongoose before insertion.
+- Executes document validation middleware.
+- Seeds users before events and connection requests.
+- Uses `$setOnInsert` and upserts to preserve existing records.
+- Supports repeated execution without duplicating fixture records.
+- Does not automatically reset the database during application startup.
+
+### Live Integration Test Coverage
+
+Live integration tests verify:
+
+- Database connectivity and persistence.
+- Safe database cleanup and index preservation.
+- JWT authentication with persistent sessions.
+- Rejection of revoked sessions and deleted users.
+- User and event fixture persistence.
+- Repeatable seeding without duplicate records.
+- Preservation of existing record modifications.
+- Canonical connection request pair keys.
+
 ### Testing Commands
 
 Run the existing unit tests:
