@@ -1,43 +1,140 @@
-import { expect } from 'chai'
-import { app, request } from './helpers/http.js'
-import { mockOnboardingDatabase } from './helpers/onboardingDb.js'
-import { resetStore } from '../src/data/store.js'
+import { randomUUID } from "node:crypto";
+import { expect } from "chai";
+import { app, request } from "./helpers/http.js";
+import { mockOnboardingDatabase } from "./helpers/onboardingDb.js";
+import { resetStore } from "../src/data/store.js";
+import Session from "../src/models/Session.js";
+import User from "../src/models/User.js";
+import { SESSION_LIFETIME_SECONDS, signSessionToken } from "../src/shared/jwt.js";
 
-// Tests for the profile and people discovery endpoints from #98, #99,
-// and #100. They run on the shared test setup from #109 and follow the
-// pattern in back-end/TESTING.md. Run only these tests with
-// npm test -- --grep '\[Alp\]'
-describe('[Alp] Profile and People Discovery API', () => {
-  beforeEach(() => {
-    resetStore()
-  })
+// Tests for the profile and people discovery endpoints from #98,
+// #99, and #100, migrated to the MongoDB-backed routes (#175). The
+// User model entry points are stubbed with in-memory documents, the
+// same pattern the other MongoDB tests use, so the suite needs no
+// running database. The discovery stub applies the filter the route
+// builds, so search and interest matching are tested for real.
+// Profile setup signs in through the real registration route.
+// The other sections sign in the way the event route tests do,
+// with a session record and a token the real session middleware
+// checks before the route runs. Run
+// only these tests with npm test -- --grep '\[Alp\]'
+describe("[Alp] Profile and People Discovery API", function () {
 
-  describe('GET /api/users/:userId', () => {
-    it('returns an existing profile', async () => {
-      const response = await request(app).get('/api/users/user-alex')
+  const originalFind = User.find;
+  const originalFindById = User.findById;
+  const originalFindOne = User.findOne;
+  const originalSave = User.prototype.save;
 
-      expect(response.status).to.equal(200)
-      expect(response.body.id).to.equal('user-alex')
-      expect(response.body.name).to.equal('Alex Morgan')
-      expect(response.body.username).to.equal('alexmorgan')
-      expect(response.body.interests).to.deep.equal(['Coffee', 'Hiking'])
-    })
+  let documents;
 
-    it('returns 404 for a user that does not exist', async () => {
-      const response = await request(app).get('/api/users/user-nobody')
+  function makeUser(overrides = {}) {
+    return new User({
+      _id: "user-alex",
+      name: "Alex Morgan",
+      email: "alex@example.com",
+      username: "alexmorgan",
+      bio: "I love exploring coffee shops and going on weekend hikes.",
+      location: "New York, NY",
+      imageUrl: "https://picsum.photos/seed/doin-alex/200/200",
+      interests: ["Coffee", "Hiking"],
+      profileComplete: true,
+      credentials: { salt: "a".repeat(32), hash: "b".repeat(128) },
+      ...overrides,
+    });
+  }
 
-      expect(response.status).to.equal(404)
-      expect(response.body.error.code).to.equal('NOT_FOUND')
-    })
+  // The seed users from the store, held as database documents.
+  function seedDocuments() {
+    documents = new Map();
+    const seeds = [
+      makeUser(),
+      makeUser({
+        _id: "user-jordan",
+        name: "Jordan Lee",
+        email: "jordan@example.com",
+        username: "jordanlee",
+        bio: "Always looking for good music and people to watch movies with.",
+        imageUrl: "https://picsum.photos/seed/doin-jordan/200/200",
+        interests: ["Music", "Movies"],
+      }),
+      makeUser({
+        _id: "user-sam",
+        name: "Sam Rivera",
+        email: "sam@example.com",
+        username: "samrivera",
+        bio: "Into sports, museums, and discovering new activities.",
+        imageUrl: "https://picsum.photos/seed/doin-sam/200/200",
+        interests: ["Sports", "Art"],
+      }),
+      makeUser({
+        _id: "user-taylor",
+        name: "Taylor Brooks",
+        email: "taylor@example.com",
+        username: "taylorbrooks",
+        bio: "Weekend explorer who loves trying new activities around the city.",
+        imageUrl: "https://picsum.photos/seed/doin-taylor/200/200",
+        interests: ["Hiking", "Music", "Games"],
+      }),
+      makeUser({
+        _id: "user-priya",
+        name: "Priya Patel",
+        email: "priya@example.com",
+        username: "priyapatel",
+        bio: "Grad student who studies best with company and good food.",
+        imageUrl: "https://picsum.photos/seed/doin-priya/200/200",
+        interests: ["Study", "Food"],
+      }),
+      makeUser({
+        _id: "user-viewer",
+        name: "Val Viewer",
+        email: "viewer@example.com",
+        username: "valviewer",
+        bio: "Here to find people for the other tests.",
+        imageUrl: "https://picsum.photos/seed/doin-viewer/200/200",
+        interests: ["Coffee"],
+        profileComplete: false,
+      }),
+      makeUser({
+        _id: "user-chris",
+        name: "Chris Nguyen",
+        email: "chris@example.com",
+        username: "chrisnguyen",
+        bio: "Morning runner looking for training partners and game nights.",
+        imageUrl: "https://picsum.photos/seed/doin-chris/200/200",
+        interests: ["Running", "Games"],
+      }),
+    ];
+    for (const user of seeds) documents.set(user.id, user);
+  }
 
-    it('does not send private information', async () => {
-      const response = await request(app).get('/api/users/user-alex')
+  // Applies the filter the discovery route builds, the way the
+  // database would: complete profiles only, never the signed in
+  // user, a name or username pattern match, and every selected
+  // interest present.
+  function matchesFilter(user, filter) {
+    if (filter.profileComplete !== undefined && user.profileComplete !== filter.profileComplete) {
+      return false;
+    }
+    if (filter._id?.$ne !== undefined && user.id === filter._id.$ne) return false;
+    if (filter.$or) {
+      const matches = filter.$or.some((clause) => {
+        const field = clause.name ? "name" : "username";
+        const pattern = new RegExp(clause[field].$regex, clause[field].$options);
+        return pattern.test(user[field] ?? "");
+      });
+      if (!matches) return false;
+    }
+    if (filter.interests?.$all) {
+      const hasEvery = filter.interests.$all.every((interest) => user.interests.includes(interest));
+      if (!hasEvery) return false;
+    }
+    return true;
+  }
 
-      expect(response.body).to.not.have.property('email')
-      expect(response.body).to.not.have.property('credentials')
-      expect(response.body).to.not.have.property('password')
-    })
-  })
+  beforeEach(function () {
+    resetStore();
+  });
+
 
   describe('POST /api/profiles', () => {
     const credentials = { email: 'profile-setup@example.test', password: 'Password1!' }
@@ -186,160 +283,257 @@ describe('[Alp] Profile and People Discovery API', () => {
     })
   })
 
-  describe('PATCH /api/users/:userId', () => {
-    it('updates the profile of the signed in user', async () => {
-      const response = await request(app)
-        .patch('/api/users/user-alex')
-        .set('Mock-User-Id', 'user-alex')
-        .send({ bio: 'Updated bio', interests: ['Coffee', 'Running'] })
+  describe("the routes backed by the User model", function () {
+    const originalFindSession = Session.findOne;
 
-      expect(response.status).to.equal(200)
-      expect(response.body.bio).to.equal('Updated bio')
-      expect(response.body.interests).to.deep.equal(['Coffee', 'Running'])
-    })
+    let sessions;
 
-    it('returns 403 when updating another user', async () => {
-      const response = await request(app)
-        .patch('/api/users/user-jordan')
-        .set('Mock-User-Id', 'user-alex')
-        .send({ bio: 'Updated bio' })
+    // Signs a user in the way the event route tests do: a session
+    // record plus a token signed with the test app secret. The real
+    // session middleware checks both before the route runs.
+    function signIn(userId) {
+      const sessionId = randomUUID();
+      const issuedAt = Math.floor(Date.now() / 1000);
+      sessions.set(sessionId, {
+        _id: sessionId,
+        userId,
+        createdAt: new Date(issuedAt * 1000),
+        expiresAt: new Date((issuedAt + SESSION_LIFETIME_SECONDS) * 1000),
+        revokedAt: null,
+      });
+      const token = signSessionToken(
+        { userId, sessionId, issuedAt },
+        app.locals.authConfig.jwtSecret,
+      );
+      return `doin_session=${token}`;
+    }
 
-      expect(response.status).to.equal(403)
-      expect(response.body.error.code).to.equal('FORBIDDEN')
-    })
+    beforeEach(function () {
+      seedDocuments();
+      sessions = new Map();
 
-    it('returns 404 for a user that does not exist', async () => {
-      const response = await request(app)
-        .patch('/api/users/user-nobody')
-        .set('Mock-User-Id', 'user-alex')
-        .send({ bio: 'Updated bio' })
+      Session.findOne = async (filter) => {
+        const record = sessions.get(filter._id);
+        return record?.userId === filter.userId ? record : null;
+      };
+      // The session middleware reads the user through a select query
+      // while the routes read the document itself, so the stub
+      // answers both shapes.
+      User.findById = (id) => {
+        const user = documents.get(id) ?? null;
+        const result = Promise.resolve(user);
+        result.select = async () => user;
+        return result;
+      };
+      User.findOne = (query) => ({
+        collation: () =>
+          Promise.resolve(
+            [...documents.values()].find(
+              (user) => user.username && user.username.toLowerCase() === query.username.toLowerCase(),
+            ) ?? null,
+          ),
+      });
+      User.find = async (filter) =>
+        [...documents.values()].filter((user) => matchesFilter(user, filter));
+      User.prototype.save = async function () {
+        return this;
+      };
+    });
 
-      expect(response.status).to.equal(404)
-      expect(response.body.error.code).to.equal('NOT_FOUND')
-    })
+    afterEach(function () {
+      User.find = originalFind;
+      User.findById = originalFindById;
+      User.findOne = originalFindOne;
+      User.prototype.save = originalSave;
+      Session.findOne = originalFindSession;
+    });
 
-    it('returns 400 for an interest that is not on the shared list', async () => {
-      const response = await request(app)
-        .patch('/api/users/user-alex')
-        .set('Mock-User-Id', 'user-alex')
-        .send({ interests: ['Skydiving'] })
+    describe("GET /api/users/:userId", function () {
+      it("returns an existing profile", async function () {
+        const response = await request(app).get("/api/users/user-alex").set("Cookie", signIn("user-alex"));
 
-      expect(response.status).to.equal(400)
-      expect(response.body.error.code).to.equal('VALIDATION_ERROR')
-    })
+        expect(response.status).to.equal(200);
+        expect(response.body.id).to.equal("user-alex");
+        expect(response.body.name).to.equal("Alex Morgan");
+        expect(response.body.username).to.equal("alexmorgan");
+        expect(response.body.interests).to.deep.equal(["Coffee", "Hiking"]);
+      });
 
-    it('returns 409 when the username is already taken', async () => {
-      const response = await request(app)
-        .patch('/api/users/user-alex')
-        .set('Mock-User-Id', 'user-alex')
-        .send({ username: 'jordanlee' })
+      it("returns 404 for a user that does not exist", async function () {
+        const response = await request(app).get("/api/users/user-nobody").set("Cookie", signIn("user-alex"));
 
-      expect(response.status).to.equal(409)
-      expect(response.body.error.code).to.equal('DUPLICATE_USERNAME')
-    })
-  })
+        expect(response.status).to.equal(404);
+        expect(response.body.error.code).to.equal("NOT_FOUND");
+      });
 
-  describe('GET /api/users', () => {
-    it('returns the discoverable users', async () => {
-      const response = await request(app).get('/api/users')
+      it("does not send private information", async function () {
+        const response = await request(app).get("/api/users/user-alex").set("Cookie", signIn("user-alex"));
 
-      expect(response.status).to.equal(200)
-      expect(response.body).to.have.lengthOf(6)
-    })
+        expect(response.body).to.not.have.property("email");
+        expect(response.body).to.not.have.property("credentials");
+        expect(response.body).to.not.have.property("password");
+      });
+    });
 
-    it('leaves out the signed in user', async () => {
-      const response = await request(app)
-        .get('/api/users')
-        .set('Mock-User-Id', 'user-alex')
 
-      expect(response.status).to.equal(200)
-      expect(response.body).to.have.lengthOf(5)
-      const ids = response.body.map((person) => person.id)
-      expect(ids).to.not.include('user-alex')
-    })
+    describe("PATCH /api/users/:userId", function () {
+      it("updates the profile of the signed in user", async function () {
+        const response = await request(app)
+          .patch("/api/users/user-alex")
+          .set("Cookie", signIn("user-alex"))
+          .send({ bio: "Updated bio", interests: ["Coffee", "Running"] });
 
-    it('does not send private information', async () => {
-      const response = await request(app).get('/api/users')
+        expect(response.status).to.equal(200);
+        expect(response.body.bio).to.equal("Updated bio");
+        expect(response.body.interests).to.deep.equal(["Coffee", "Running"]);
+      });
 
-      for (const person of response.body) {
-        expect(person).to.not.have.property('email')
-        expect(person).to.not.have.property('credentials')
-        expect(person).to.not.have.property('password')
-      }
-    })
+      it("returns 403 when updating another user", async function () {
+        const response = await request(app)
+          .patch("/api/users/user-jordan")
+          .set("Cookie", signIn("user-alex"))
+          .send({ bio: "Updated bio" });
 
-    it('finds users by part of their name', async () => {
-      const response = await request(app).get('/api/users').query({ search: 'alex' })
+        expect(response.status).to.equal(403);
+        expect(response.body.error.code).to.equal("FORBIDDEN");
+      });
 
-      expect(response.status).to.equal(200)
-      expect(response.body).to.have.lengthOf(1)
-      expect(response.body[0].id).to.equal('user-alex')
-    })
+      it("returns 404 for a user that does not exist", async function () {
+        const response = await request(app)
+          .patch("/api/users/user-nobody")
+          .set("Cookie", signIn("user-alex"))
+          .send({ bio: "Updated bio" });
 
-    it('finds users by username in any capital letters', async () => {
-      const response = await request(app).get('/api/users').query({ search: 'PriyaPatel' })
+        expect(response.status).to.equal(404);
+        expect(response.body.error.code).to.equal("NOT_FOUND");
+      });
 
-      expect(response.status).to.equal(200)
-      expect(response.body).to.have.lengthOf(1)
-      expect(response.body[0].id).to.equal('user-priya')
-    })
+      it("returns 400 for an interest that is not on the shared list", async function () {
+        const response = await request(app)
+          .patch("/api/users/user-alex")
+          .set("Cookie", signIn("user-alex"))
+          .send({ interests: ["Skydiving"] });
 
-    it('filters users by one interest', async () => {
-      const response = await request(app).get('/api/users').query({ interest: 'Coffee' })
+        expect(response.status).to.equal(400);
+        expect(response.body.error.code).to.equal("VALIDATION_ERROR");
+      });
 
-      expect(response.status).to.equal(200)
-      expect(response.body).to.have.lengthOf(1)
-      expect(response.body[0].id).to.equal('user-alex')
-    })
+      it("returns 409 when the username is already taken", async function () {
+        const response = await request(app)
+          .patch("/api/users/user-alex")
+          .set("Cookie", signIn("user-alex"))
+          .send({ username: "jordanlee" });
 
-    it('filters users by interest in any capital letters', async () => {
-      const response = await request(app).get('/api/users').query({ interest: 'hiking' })
+        expect(response.status).to.equal(409);
+        expect(response.body.error.code).to.equal("DUPLICATE_USERNAME");
+      });
+    });
 
-      expect(response.status).to.equal(200)
-      expect(response.body).to.have.lengthOf(2)
-    })
+    describe("GET /api/users", function () {
+      it("returns the discoverable users", async function () {
+        const response = await request(app).get("/api/users").set("Cookie", signIn("user-viewer"));
 
-    it('needs every selected interest to match', async () => {
-      const response = await request(app)
-        .get('/api/users')
-        .query({ interest: ['Hiking', 'Music'] })
+        expect(response.status).to.equal(200);
+        expect(response.body).to.have.lengthOf(6);
+      });
 
-      expect(response.status).to.equal(200)
-      expect(response.body).to.have.lengthOf(1)
-      expect(response.body[0].id).to.equal('user-taylor')
-    })
+      it("leaves out the signed in user", async function () {
+        const response = await request(app)
+          .get("/api/users")
+          .set("Cookie", signIn("user-alex"));
 
-    it('combines search and interest filtering', async () => {
-      const response = await request(app)
-        .get('/api/users')
-        .query({ search: 'taylor', interest: 'Games' })
+        expect(response.status).to.equal(200);
+        expect(response.body).to.have.lengthOf(5);
+        const ids = response.body.map((person) => person.id);
+        expect(ids).to.not.include("user-alex");
+      });
 
-      expect(response.status).to.equal(200)
-      expect(response.body).to.have.lengthOf(1)
-      expect(response.body[0].id).to.equal('user-taylor')
-    })
+      it("does not send private information", async function () {
+        const response = await request(app).get("/api/users").set("Cookie", signIn("user-viewer"));
 
-    it('returns an empty list when search and interest do not match together', async () => {
-      const response = await request(app)
-        .get('/api/users')
-        .query({ search: 'alex', interest: 'Games' })
+        for (const person of response.body) {
+          expect(person).to.not.have.property("email");
+          expect(person).to.not.have.property("credentials");
+          expect(person).to.not.have.property("password");
+        }
+      });
 
-      expect(response.status).to.equal(200)
-      expect(response.body).to.deep.equal([])
-    })
+      it("finds users by part of their name", async function () {
+        const response = await request(app).get("/api/users").set("Cookie", signIn("user-viewer")).query({ search: "alex" });
 
-    it('returns an empty list when nothing matches', async () => {
-      const response = await request(app).get('/api/users').query({ search: 'zzzzz' })
+        expect(response.status).to.equal(200);
+        expect(response.body).to.have.lengthOf(1);
+        expect(response.body[0].id).to.equal("user-alex");
+      });
 
-      expect(response.status).to.equal(200)
-      expect(response.body).to.deep.equal([])
-    })
+      it("finds users by username in any capital letters", async function () {
+        const response = await request(app).get("/api/users").set("Cookie", signIn("user-viewer")).query({ search: "PriyaPatel" });
 
-    it('returns 400 for an interest that is not on the shared list', async () => {
-      const response = await request(app).get('/api/users').query({ interest: 'Skydiving' })
+        expect(response.status).to.equal(200);
+        expect(response.body).to.have.lengthOf(1);
+        expect(response.body[0].id).to.equal("user-priya");
+      });
 
-      expect(response.status).to.equal(400)
-      expect(response.body.error.code).to.equal('VALIDATION_ERROR')
-    })
-  })
-})
+      it("filters users by one interest", async function () {
+        const response = await request(app).get("/api/users").set("Cookie", signIn("user-viewer")).query({ interest: "Coffee" });
+
+        expect(response.status).to.equal(200);
+        expect(response.body).to.have.lengthOf(1);
+        expect(response.body[0].id).to.equal("user-alex");
+      });
+
+      it("filters users by interest in any capital letters", async function () {
+        const response = await request(app).get("/api/users").set("Cookie", signIn("user-viewer")).query({ interest: "hiking" });
+
+        expect(response.status).to.equal(200);
+        expect(response.body).to.have.lengthOf(2);
+      });
+
+      it("needs every selected interest to match", async function () {
+        const response = await request(app)
+          .get("/api/users")
+          .set("Cookie", signIn("user-viewer"))
+          .query({ interest: ["Hiking", "Music"] });
+
+        expect(response.status).to.equal(200);
+        expect(response.body).to.have.lengthOf(1);
+        expect(response.body[0].id).to.equal("user-taylor");
+      });
+
+      it("combines search and interest filtering", async function () {
+        const response = await request(app)
+          .get("/api/users")
+          .set("Cookie", signIn("user-viewer"))
+          .query({ search: "taylor", interest: "Games" });
+
+        expect(response.status).to.equal(200);
+        expect(response.body).to.have.lengthOf(1);
+        expect(response.body[0].id).to.equal("user-taylor");
+      });
+
+      it("returns an empty list when search and interest do not match together", async function () {
+        const response = await request(app)
+          .get("/api/users")
+          .set("Cookie", signIn("user-viewer"))
+          .query({ search: "alex", interest: "Games" });
+
+        expect(response.status).to.equal(200);
+        expect(response.body).to.deep.equal([]);
+      });
+
+      it("returns an empty list when nothing matches", async function () {
+        const response = await request(app).get("/api/users").set("Cookie", signIn("user-viewer")).query({ search: "zzzzz" });
+
+        expect(response.status).to.equal(200);
+        expect(response.body).to.deep.equal([]);
+      });
+
+      it("returns 400 for an interest that is not on the shared list", async function () {
+        const response = await request(app).get("/api/users").set("Cookie", signIn("user-viewer")).query({ interest: "Skydiving" });
+
+        expect(response.status).to.equal(400);
+        expect(response.body.error.code).to.equal("VALIDATION_ERROR");
+      });
+    });
+  });
+});
