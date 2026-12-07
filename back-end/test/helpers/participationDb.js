@@ -80,15 +80,20 @@ export function mockParticipationDatabase(app) {
         if (field === "$expr") {
           if (value.$lt) {
             const [left, right] = value.$lt;
+            const filter = left.$size?.$filter;
 
             if (
-              left.$size === "$attendeeIds" &&
+              filter?.input === "$attendeeIds" &&
+              filter?.as === "attendee" &&
+              filter?.cond?.$ne?.[0] === "$$attendee" &&
+              filter?.cond?.$ne?.[1] === "$organizerId" &&
               right === "$capacity"
             ) {
-              return (
-                record.attendeeIds.length <
-                record.capacity
-              );
+              const guestCount = record.attendeeIds.filter(
+                (id) => id !== record.organizerId
+            ).length;
+            return guestCount < record.capacity;
+              
             }
           }
 

@@ -55,7 +55,11 @@ function validateRsvp(event, userId) {
     };
   }
 
-  if (event.attendeeIds.length >= event.capacity) {
+    const guestCount = event.attendeeIds.filter(
+    (id) => id !== event.organizerId
+  ).length;
+
+  if (guestCount >= event.capacity) {
     return {
       status: 409,
       code: "EVENT_FULL",
@@ -65,7 +69,6 @@ function validateRsvp(event, userId) {
 
   return null;
 }
-
 
 // POST /api/events/:eventId/rsvp
 router.post(
@@ -99,11 +102,21 @@ router.post(
         },
 
         $expr: {
-          $lt: [
-            { $size: "$attendeeIds" },
-            "$capacity",
-          ],
+  $lt: [
+    {
+      $size: {
+        $filter: {
+          input: "$attendeeIds",
+          as: "attendee",
+          cond: {
+            $ne: ["$$attendee", "$organizerId"],
+          },
         },
+      },
+    },
+    "$capacity",
+  ],
+},
       },
       {
         $addToSet: {

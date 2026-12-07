@@ -2,7 +2,8 @@ import { mockEventAuthentication } from "./helpers/eventAuth.js";
 import { expect } from "chai";
 import { app, request } from "./helpers/http.js";
 import { resetStore, store } from "../src/data/store.js";
-import { readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";''
+import { mockParticipationDatabase } from "./helpers/participationDb.js";
 
 const host = "user-alex";
 const firstGuest = "user-jordan";
@@ -14,9 +15,13 @@ const api = (method, path, user = host) => {
   const req = request(app)[method](path);
 
   const requiresJwt =
-    (method === "post" && path === "/api/events") ||
-    (["patch", "delete"].includes(method) &&
-      /^\/api\/events\/[^/]+$/.test(path));
+  (method === "post" && path === "/api/events") ||
+  (["patch", "delete"].includes(method) &&
+    /^\/api\/events\/[^/]+$/.test(path)) ||
+  (["post", "delete"].includes(method) &&
+    /^\/api\/events\/[^/]+\/rsvp$/.test(path)) ||
+  (method === "get" &&
+    /^\/api\/users\/[^/]+\/events(?:\?.*)?$/.test(path));
 
   return requiresJwt
     ? req.set("Cookie", auth.cookie(user))
@@ -54,21 +59,59 @@ describe("[Alpartun] Event scheduling, guest capacity, images, and relationship 
     expect(edited.body).to.include({ timezone: "Asia/Kolkata", endTime: fixture.endTime });
     await api("patch", `/api/events/${body.id}`).send({ timezone: "+02:00" }).expect(400);
   });
-
   it("blocks host RSVP and leave while legacy host entries never occupy a guest place", async () => {
+  const db = mockParticipationDatabase(app);
+
+  try {
     const stored = store.events[0];
+
     stored.attendeeIds = [stored.organizerId];
     stored.capacity = 1;
+
+    db.createEvent({
+      ...stored,
+      _id: stored.id,
+    });
+
     for (const method of ["post", "delete"]) {
-      const { body } = await api(method, existingEvent + "/rsvp", stored.organizerId).expect(403);
-      expect(body.error.code).to.equal("ORGANIZER_CANNOT_RSVP");
+      const { body } = await request(app)
+        [method](existingEvent + "/rsvp")
+        .set("Cookie", db.cookieFor(stored.organizerId))
+        .expect(403);
+
+      expect(body.error.code).to.equal(
+        "ORGANIZER_CANNOT_RSVP"
+      );
     }
-    expect((await request(app).get(existingEvent)).body.attendeeIds).to.deep.equal([]);
-    expect((await request(app).get("/api/events")).body[0].attendeeIds).to.deep.equal([]);
-    expect((await api("get", `/api/users/${stored.organizerId}/events?type=joined`, stored.organizerId)).body).to.deep.equal([]);
-    const joined = await api("post", existingEvent + "/rsvp", firstGuest).expect(200);
-    expect(joined.body.attendeeIds).to.deep.equal([firstGuest]);
-  });
+
+    expect(
+      (await request(app).get(existingEvent)).body.attendeeIds
+    ).to.deep.equal([]);
+
+    expect(
+      (await request(app).get("/api/events")).body[0].attendeeIds
+    ).to.deep.equal([]);
+
+    const joinedEvents = await request(app)
+      .get(`/api/users/${stored.organizerId}/events?type=joined`)
+      .set("Cookie", db.cookieFor(stored.organizerId))
+      .expect(200);
+
+    expect(joinedEvents.body).to.deep.equal([]);
+
+    const joined = await request(app)
+      .post(existingEvent + "/rsvp")
+      .set("Cookie", db.cookieFor(firstGuest))
+      .expect(200);
+
+    expect(joined.body.attendeeIds).to.deep.equal([
+      firstGuest,
+    ]);
+  } finally {
+    db.restore();
+  }
+});
+  
 
   it("allows capacity increases and reductions down to the current guest count", async () => {
     const stored = store.events[0];
