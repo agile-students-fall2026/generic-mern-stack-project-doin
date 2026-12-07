@@ -1,6 +1,7 @@
 import { Router } from "express";
-import { store } from "../data/store.js";
 import { requireAuth } from "../middleware/requireAuth.js";
+import ConnectionRequest from "../models/ConnectionRequest.js";
+import Event from "../models/Event.js";
 import User from "../models/User.js";
 import { serializePublicUser } from "../shared/serializers.js";
 import { parseInterestFilter, validateProfileFields } from "../shared/validation.js";
@@ -89,18 +90,18 @@ router.get("/", requireAuth, async (req, res) => {
   return res.json(people.map((user) => serializePublicUser(user.toJSON())));
 });
 
-// The profile statistics count connections and events. Those records
-// still live in the in-memory store until their own integration tasks
-// move them to MongoDB, so the counts keep reading the store for now.
-function profileStats(userId) {
+// The profile statistics count connections and events from the
+// persisted records (#188): accepted connection requests and
+// active events, both read through their Mongoose models.
+async function profileStats(userId) {
+  const requests = await ConnectionRequest.find({ status: "accepted" });
   const connections = new Set();
-  for (const request of store.connectionRequests) {
-    if (request.status !== "accepted") continue;
+  for (const request of requests) {
     if (request.senderId === userId) connections.add(request.recipientId);
     else if (request.recipientId === userId) connections.add(request.senderId);
   }
 
-  const activeEvents = store.events.filter((event) => event.status === "active");
+  const activeEvents = await Event.find({ status: "active" });
   return {
     connections: connections.size,
     hosted: activeEvents.filter((event) => event.organizerId === userId).length,
@@ -114,7 +115,7 @@ router.get("/:userId", requireAuth, async (req, res) => {
   const user = await User.findById(req.params.userId);
   if (!user) return userNotFound(res);
   const profile = serializePublicUser(user);
-  if (user.profileComplete) profile.stats = profileStats(user.id);
+  if (user.profileComplete) profile.stats = await profileStats(user.id);
   return res.json(profile);
 });
 

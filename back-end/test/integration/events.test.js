@@ -1,16 +1,46 @@
 
 import { expect } from "chai";
 import request from "supertest";
-import app from "../src/app.js";
-import { resetStore, store } from "../src/data/store.js";
+import Event from "../../src/models/Event.js";
+import Session from "../../src/models/Session.js";
+import { authenticateRequest, createTestSession } from "../helpers/auth.js";
+import {
+  clearTestDatabase,
+  connectTestDatabase,
+  disconnectTestDatabase,
+} from "../helpers/database.js";
+import { createAuthenticatedTestUser, getEventFixtures } from "../helpers/fixtures.js";
+import { createIntegrationApp } from "../helpers/integrationApp.js";
 
-describe("[Elize] Events API #108", () => {
-  beforeEach(() => {
-    resetStore();
+describe("[Elize] Events API #108", function () {
+  this.timeout(30000);
+
+  let app;
+  let session;
+
+  function get(path) {
+    return authenticateRequest(request(app).get(path), session);
+  }
+
+  before(async () => {
+    await connectTestDatabase();
+    app = createIntegrationApp();
+  });
+
+  beforeEach(async () => {
+    await clearTestDatabase();
+    await Event.insertMany(getEventFixtures());
+
+    const user = await createAuthenticatedTestUser();
+    session = await createTestSession(Session, user.id);
+  });
+
+  after(async () => {
+    await disconnectTestDatabase();
   });
 
   it("returns all active events with the expected IDs", async () => {
-    const response = await request(app).get("/api/events");
+    const response = await get("/api/events");
 
     expect(response.status).to.equal(200);
     expect(response.body).to.be.an("array");
@@ -25,12 +55,12 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("excludes cancelled events from active listings", async () => {
-    const event = store.events.find(
-      (item) => item.id === "event-1"
+    await Event.updateOne(
+      { _id: "event-1" },
+      { $set: { status: "cancelled" } }
     );
-    event.status = "cancelled";
 
-    const response = await request(app).get("/api/events");
+    const response = await get("/api/events");
 
     expect(response.status).to.equal(200);
     expect(response.body).to.have.lengthOf(1);
@@ -41,8 +71,7 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("returns one event by ID", async () => {
-    const response = await request(app)
-      .get("/api/events/event-1");
+    const response = await get("/api/events/event-1");
 
     expect(response.status).to.equal(200);
     expect(response.body.id).to.equal("event-1");
@@ -59,8 +88,7 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("filters events by category", async () => {
-    const response = await request(app)
-      .get("/api/events?category=Sports");
+    const response = await get("/api/events?category=Sports");
 
     expect(response.status).to.equal(200);
     expect(response.body).to.have.lengthOf(1);
@@ -69,8 +97,7 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("normalizes category aliases", async () => {
-    const response = await request(app)
-      .get("/api/events?category=Gaming");
+    const response = await get("/api/events?category=Gaming");
 
     expect(response.status).to.equal(200);
     expect(response.body).to.have.lengthOf(1);
@@ -79,8 +106,7 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("searches events by title and excludes unrelated events", async () => {
-    const response = await request(app)
-      .get("/api/events?search=Tennis");
+    const response = await get("/api/events?search=Tennis");
 
     expect(response.status).to.equal(200);
     expect(response.body).to.have.lengthOf(1);
@@ -92,8 +118,7 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("searches events without case sensitivity", async () => {
-    const response = await request(app)
-      .get("/api/events?search=tEnNiS");
+    const response = await get("/api/events?search=tEnNiS");
 
     expect(response.status).to.equal(200);
     expect(response.body).to.have.lengthOf(1);
@@ -101,16 +126,14 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("returns an empty array when no events match", async () => {
-    const response = await request(app)
-      .get("/api/events?search=NonexistentActivity");
+    const response = await get("/api/events?search=NonexistentActivity");
 
     expect(response.status).to.equal(200);
     expect(response.body).to.deep.equal([]);
   });
 
   it("filters events by location", async () => {
-    const response = await request(app)
-      .get("/api/events?location=Brooklyn");
+    const response = await get("/api/events?location=Brooklyn");
 
     expect(response.status).to.equal(200);
     expect(response.body).to.have.lengthOf(1);
@@ -119,8 +142,7 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("filters locations without case sensitivity", async () => {
-    const response = await request(app)
-      .get("/api/events?location=central%20park");
+    const response = await get("/api/events?location=central%20park");
 
     expect(response.status).to.equal(200);
     expect(response.body).to.have.lengthOf(1);
@@ -128,8 +150,7 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("filters events by date", async () => {
-    const response = await request(app)
-      .get("/api/events?date=2026-11-25");
+    const response = await get("/api/events?date=2026-11-25");
 
     expect(response.status).to.equal(200);
     expect(response.body).to.have.lengthOf(1);
@@ -138,8 +159,7 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("combines search, category, location, and date filters", async () => {
-    const response = await request(app)
-      .get("/api/events")
+    const response = await get("/api/events")
       .query({
         search: "tennis",
         category: "Sports",
@@ -153,8 +173,7 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("returns no results when combined filters do not match", async () => {
-    const response = await request(app)
-      .get("/api/events")
+    const response = await get("/api/events")
       .query({
         search: "Tennis",
         category: "Games",
@@ -165,8 +184,7 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("rejects impossible dates", async () => {
-    const response = await request(app)
-      .get("/api/events?date=2026-02-30");
+    const response = await get("/api/events?date=2026-02-30");
 
     expect(response.status).to.equal(400);
     expect(response.body.error.code).to.equal(
@@ -175,8 +193,7 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("rejects invalid date formats", async () => {
-    const response = await request(app)
-      .get("/api/events?date=not-a-date");
+    const response = await get("/api/events?date=not-a-date");
 
     expect(response.status).to.equal(400);
     expect(response.body.error.code).to.equal(
@@ -185,8 +202,7 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("rejects repeated query parameters", async () => {
-    const response = await request(app)
-      .get("/api/events?category=Sports&category=Games");
+    const response = await get("/api/events?category=Sports&category=Games");
 
     expect(response.status).to.equal(400);
     expect(response.body.error.code).to.equal(
@@ -195,8 +211,7 @@ describe("[Elize] Events API #108", () => {
   });
 
   it("returns 404 for an unknown event", async () => {
-    const response = await request(app)
-      .get("/api/events/event-unknown");
+    const response = await get("/api/events/event-unknown");
 
     expect(response.status).to.equal(404);
     expect(response.body.error.code).to.equal("NOT_FOUND");
