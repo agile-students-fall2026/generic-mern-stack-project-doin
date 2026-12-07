@@ -1,7 +1,6 @@
 import { expect } from 'chai'
 import { app, request } from './helpers/http.js'
 import { mockOnboardingDatabase } from './helpers/onboardingDb.js'
-import { resetStore } from '../src/data/store.js'
 
 describe('[Alpartun] Interests API', () => {
   describe('GET /api/interests', () => {
@@ -162,10 +161,9 @@ describe('[Alpartun] Interests API', () => {
       })
 
       it('rejects a matching mock identity without a session cookie', async () => {
-        const [{ id }] = resetStore().users
         const response = await request(app)
-          .post(`/api/users/${id}/interests`)
-          .set('Mock-User-Id', id)
+          .post(`/api/users/${user.id}/interests`)
+          .set('Mock-User-Id', user.id)
           .send({ interests: ['Music'] }).expect(401)
 
         expect(response.body).to.deep.equal({

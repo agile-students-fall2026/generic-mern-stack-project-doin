@@ -1,82 +1,167 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { currentUserId, getMyUser, setCurrentUserId } from "./api";
+import {
+  advanceAuthGeneration,
+  getMyUser,
+  isSessionError,
+  listenForSessionFailures,
+  logIn,
+  logOut,
+  registerAccount,
+} from "./api";
+import useForegroundRefresh from "./useForegroundRefresh";
 
 export function signedInPath(user) {
   if (user.profileComplete) return "/discover";
   return user.interests.length > 0 ? "/setup-profile" : "/select-interests";
 }
 
-export function useSession() {
-  const [session, setSession] = useState(() => ({
-    status: currentUserId() ? "loading" : "signed-out",
-  }));
-  const [logoutVersion, setLogoutVersion] = useState(0);
-  const restoreController = useRef(null);
+function sessionMessage(error, wasSignedIn) {
+  if (error?.code === "TOKEN_EXPIRED") return "Your session has expired. Please sign in again.";
+  if (error && (error.code !== "AUTH_REQUIRED" || wasSignedIn)) {
+    return "Your session ended. Please sign in again.";
+  }
+}
 
-  const clearSession = useCallback(() => {
-    restoreController.current?.abort();
-    setCurrentUserId(null);
-    setSession({ status: "signed-out", afterLogout: true });
-    setLogoutVersion((version) => version + 1);
+export function useSession() {
+  const [session, setSession] = useState({ status: "loading" });
+  const [authPending, setAuthPending] = useState(false);
+  const currentSession = useRef(session);
+  const restoreController = useRef(null);
+  const activeOperation = useRef(false);
+  const needsRevalidation = useRef(false);
+  const foregroundRevision = useForegroundRefresh();
+
+  const publish = useCallback((next) => {
+    currentSession.current = next;
+    setSession(next);
   }, []);
 
-  const checkSavedSession = useCallback(() => {
+  const endSession = useCallback((error, afterLogout = false) => {
     restoreController.current?.abort();
-    const userId = currentUserId();
-    if (!userId) return;
+    advanceAuthGeneration();
+    publish({
+      status: "signed-out",
+      afterLogout,
+      message: afterLogout ? undefined : sessionMessage(error, Boolean(currentSession.current.user)),
+    });
+  }, [publish]);
 
+  const checkSession = useCallback(async ({ showLoading = false, afterLogout = false } = {}) => {
+    restoreController.current?.abort();
     const controller = new AbortController();
     restoreController.current = controller;
+    if (showLoading && !currentSession.current.user) publish({ status: "loading" });
 
-    getMyUser(controller.signal)
-      .then((user) => {
-        if (!controller.signal.aborted && currentUserId() === userId) {
-          setSession({ status: "signed-in", user });
+    try {
+      const user = await getMyUser(controller.signal);
+      if (controller.signal.aborted) return false;
+      if (currentSession.current.user?.id !== user.id) advanceAuthGeneration();
+      needsRevalidation.current = false;
+      publish({ status: "signed-in", user });
+      return true;
+    } catch (error) {
+      if (controller.signal.aborted) return false;
+      if (isSessionError(error)) {
+        needsRevalidation.current = false;
+        const previous = currentSession.current;
+        // A lost logout response can leave the browser holding a revoked cookie.
+        if (afterLogout || (!previous.afterLogout &&
+          (previous.status !== "signed-out" || error.code !== "AUTH_REQUIRED"))) {
+          endSession(error, afterLogout);
         }
-      })
-      .catch((error) => {
-        if (controller.signal.aborted || currentUserId() !== userId) return;
-        if (error.status === 401) {
-          setCurrentUserId(null);
-          setSession({ status: "signed-out" });
-        } else {
-          setSession({ status: "error", error: error.message });
-        }
-      });
-  }, []);
+        return true;
+      }
+      if (!currentSession.current.user && currentSession.current.status !== "signed-out") {
+        publish({ status: "error", error: error.message });
+      }
+      return false;
+    }
+  }, [endSession, publish]);
+
+  const restoreSession = useCallback(() => {
+    if (!activeOperation.current) void checkSession({ showLoading: true });
+  }, [checkSession]);
 
   useEffect(() => {
-    checkSavedSession();
-    return () => restoreController.current?.abort();
-  }, [checkSavedSession]);
+    try {
+      // Remove the legacy identity if this tab was opened before the migration.
+      window.sessionStorage.removeItem("doin.currentUserId");
+    } catch {
+      // Storage can be unavailable and is not required for authentication.
+    }
+    const stopListening = listenForSessionFailures((error) => {
+      if (!activeOperation.current && currentSession.current.user) endSession(error);
+    });
+    restoreSession();
+    return () => {
+      stopListening();
+      restoreController.current?.abort();
+    };
+  }, [endSession, restoreSession]);
 
   useEffect(() => {
-    function checkRestoredPage(event) {
-      if (event.persisted && session.status !== "signed-out" && !currentUserId()) clearSession();
-    }
-    window.addEventListener("pageshow", checkRestoredPage);
-    return () => window.removeEventListener("pageshow", checkRestoredPage);
-  }, [session.status, clearSession]);
+    if (foregroundRevision > 0 && !activeOperation.current) void checkSession();
+  }, [checkSession, foregroundRevision]);
 
-  function restoreSession() {
-    if (!currentUserId()) {
-      setSession({ status: "signed-out" });
-      return;
+  useEffect(() => {
+    function revalidateRestoredPage(event) {
+      if (event.persisted && !activeOperation.current) void checkSession();
     }
-    setSession({ status: "loading" });
-    checkSavedSession();
-  }
+    window.addEventListener("pageshow", revalidateRestoredPage);
+    return () => window.removeEventListener("pageshow", revalidateRestoredPage);
+  }, [checkSession]);
 
-  function saveSession(user) {
-    // A successful sign-in supersedes any outstanding restoration, even for the same ID.
+  async function changeAuthentication(send, afterLogout = false) {
+    if (activeOperation.current) throw new Error("Please wait for the current authentication request to finish.");
+
+    activeOperation.current = true;
+    setAuthPending(true);
     restoreController.current?.abort();
-    setCurrentUserId(user.id);
-    setSession({ status: "signed-in", user });
+    advanceAuthGeneration();
+
+    try {
+      if (needsRevalidation.current && !await checkSession({ afterLogout })) {
+        throw new Error("Couldn't verify your session. Check your connection and try again.");
+      }
+
+      let user;
+      try {
+        user = await send();
+      } catch (error) {
+        // An interrupted response can arrive after the server has already changed the cookie.
+        if (!error.status || error.status < 300 || error.status >= 500) {
+          needsRevalidation.current = true;
+          await checkSession({ afterLogout });
+        } else if (currentSession.current.status === "loading") {
+          // The operation superseded the first restore, even if credentials were rejected.
+          await checkSession();
+        }
+        throw error;
+      }
+
+      if (afterLogout) endSession(undefined, true);
+      else publish({ status: "signed-in", user });
+    } finally {
+      advanceAuthGeneration();
+      activeOperation.current = false;
+      setAuthPending(false);
+    }
   }
 
   function updateSessionUser(user) {
-    if (currentUserId() === user.id) saveSession(user);
+    if (activeOperation.current || currentSession.current.user?.id !== user.id) return;
+    restoreController.current?.abort();
+    publish({ status: "signed-in", user });
   }
 
-  return { session, restoreSession, saveSession, updateSessionUser, clearSession, logoutVersion };
+  return {
+    session,
+    restoreSession,
+    updateSessionUser,
+    authPending,
+    foregroundRevision,
+    login: (credentials) => changeAuthentication(() => logIn(credentials)),
+    register: (fields) => changeAuthentication(() => registerAccount(fields)),
+    logout: () => changeAuthentication(logOut, true),
+  };
 }

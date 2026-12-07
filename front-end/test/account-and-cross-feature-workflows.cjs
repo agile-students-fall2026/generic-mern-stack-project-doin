@@ -1,8 +1,7 @@
 const assert = require("node:assert/strict");
-const { once } = require("node:events");
 const { existsSync } = require("node:fs");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
+const { startLegacyBrowserServer } = require("./legacy-browser-server.cjs");
 
 const root = path.resolve(__dirname, "../..");
 const buildDirectory = path.resolve(process.env.DOIN_CLIENT_DIR ?? path.join(root, "front-end/dist"));
@@ -23,11 +22,10 @@ const submit = (page) => page.locator("form button[type=submit]");
 let origin;
 
 async function api(page, method, pathname, status, data) {
-  const userId = await page.evaluate(() => sessionStorage.getItem("doin.currentUserId"));
   const response = await page.request.fetch(origin + pathname, {
     method,
     data,
-    headers: userId ? { "Mock-User-Id": userId } : {},
+    headers: { Origin: origin },
   });
   assert.equal(response.status(), status, pathname);
   return response.json();
@@ -171,10 +169,9 @@ async function main() {
   } catch (error) {
     throw new Error("Use an existing Playwright installation via PLAYWRIGHT_MODULE. See back-end/TESTING.md.", { cause: error });
   }
-  const { createApp } = await import(pathToFileURL(path.join(root, "back-end/src/app.js")));
-  const server = createApp({ clientDirectory: buildDirectory }).listen(0, "127.0.0.1");
-  await once(server, "listening");
-  origin = `http://127.0.0.1:${server.address().port}`;
+  const testServer = await startLegacyBrowserServer(root, buildDirectory);
+  const { server, signInAs } = testServer;
+  origin = testServer.origin;
 
   let browser;
   const pageErrors = [];
@@ -191,9 +188,7 @@ async function main() {
     const contexts = await Promise.all([0, 1, 2].map(() =>
       browser.newContext({ viewport, isMobile: true, hasTouch: true })));
     const [alice, bob, visitor] = await Promise.all(contexts.map((context) => context.newPage()));
-    await visitor.addInitScript((appOrigin) => {
-      if (location.origin === appOrigin) sessionStorage.setItem("doin.currentUserId", "user-sam");
-    }, origin);
+    await signInAs(contexts[2], "user-sam");
     for (const [index, page] of [alice, bob, visitor].entries()) {
       page.setDefaultTimeout(6500);
       await contexts[index].route("**/*", (route) =>
@@ -203,7 +198,8 @@ async function main() {
         const url = new URL(response.url());
         const allowed = ["/api/interests", "/api/events/categories"];
         if (url.origin === origin && response.status() >= 400
-          && !(response.status() === 503 && allowed.includes(url.pathname))) {
+          && !(response.status() === 503 && allowed.includes(url.pathname))
+          && !(response.status() === 401 && url.pathname === "/api/users/me")) {
           unexpectedFailures.push(`${response.status()} ${url.pathname}`);
         }
       });
@@ -454,7 +450,7 @@ async function main() {
       await button(bob, "Log Out").click();
       await heading(bob, "Meet people. Do things together.");
       await bob.goBack();
-      await heading(bob, "Meet people. Do things together.");
+      await bob.waitForURL((url) => ["/", "/login"].includes(url.pathname));
       assert.equal(await bob.locator(".navbar").count(), 0);
       assert.equal((await api(alice, "GET", "/api/users/me", 200)).id, aliceId);
     });
