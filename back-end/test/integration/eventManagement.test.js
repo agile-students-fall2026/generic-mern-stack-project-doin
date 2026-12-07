@@ -237,4 +237,53 @@ describe("[Elize] Event Editing and Cancellation API #106", function () {
 
     expect(response.status).to.equal(409);
   });
+  it("preserves attendees when editing event information", async () => {
+    await Event.updateOne(
+      { _id: "event-1" },
+      { $set: { attendeeIds: [otherUser.id] } }
+    );
+
+    const response = await editEvent("event-1", {
+      title: "Updated Event",
+    });
+
+    expect(response.status).to.equal(200);
+
+    const savedEvent = await Event.findById("event-1");
+    expect(savedEvent.attendeeIds).to.deep.equal([otherUser.id]);
+  });
+
+  it("rejects capacity below existing attendance", async () => {
+    const thirdUser = await createAuthenticatedTestUser();
+
+    await Event.updateOne(
+      { _id: "event-1" },
+      { $set: { attendeeIds: [otherUser.id, thirdUser.id] } }
+    );
+    const original = await Event.findById("event-1").lean();
+
+    const response = await editEvent("event-1", {
+      capacity: 1,
+    });
+
+    expect(response.status).to.equal(409);
+    expect(response.body.error.code).to.equal("CAPACITY_BELOW_GUEST_COUNT");
+
+    const savedEvent = await Event.findById("event-1").lean();
+    expect(savedEvent).to.deep.equal(original);
+  });
+
+  it("preserves edited information across database reconnections", async () => {
+    const response = await editEvent("event-1", {
+      title: "Persistent Event",
+    });
+
+    expect(response.status).to.equal(200);
+
+    await disconnectTestDatabase();
+    await connectTestDatabase();
+
+    const savedEvent = await Event.findById("event-1");
+    expect(savedEvent.title).to.equal("Persistent Event");
+  });
 });
