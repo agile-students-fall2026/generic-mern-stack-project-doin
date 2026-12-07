@@ -1,24 +1,41 @@
+
 import { Router } from "express";
-import { store } from "../data/store.js";
 import { requireAuth } from "../middleware/requireAuth.js";
+import Event from "../models/Event.js";
 
 import {
-  sendEventError,
-  validateEventUpdate,
-  validEventId,
+    sendEventError,
+    validateEventUpdate,
+    validEventId,
 } from "../shared/eventValidation.js";
 
 import {
-  isEventOrganizer,
+    isEventOrganizer,
 } from "../middleware/eventAuthorization.js";
 
 import {
-  serializeEvent,
+    serializeEvent,
 } from "../shared/serializers.js";
 
 const router = Router();
 
-function findEvent(req, res) {
+function authenticationRequired(_req, res) {
+    return sendEventError(
+        res,
+        401,
+        "AUTH_REQUIRED",
+        "Authentication is required."
+    );
+}
+
+async function findAuthorizedEvent(req, res) {
+    const userId = req.currentUser?.id;
+
+    if (typeof userId !== "string" || !userId.trim()) {
+        authenticationRequired(req, res);
+        return null;
+    }
+
     if (!validEventId(req.params.eventId)) {
         sendEventError(
             res,
@@ -30,9 +47,7 @@ function findEvent(req, res) {
         return null;
     }
 
-    const event = store.events.find(
-        (item) => item.id === req.params.eventId
-    );
+    const event = await Event.findById(req.params.eventId);
 
     if (!event) {
         sendEventError(
@@ -45,7 +60,7 @@ function findEvent(req, res) {
         return null;
     }
 
-    if (!isEventOrganizer(event, req.currentUser.id)) {
+    if (!isEventOrganizer(event, userId)) {
         sendEventError(
             res,
             403,
@@ -60,58 +75,146 @@ function findEvent(req, res) {
 }
 
 // PATCH /api/events/:eventId
-router.patch("/events/:eventId", requireAuth, (req, res) => {
-    const event = findEvent(req, res);
+export async function updateEvent(req, res, next) {
+    try {
+        const event = await findAuthorizedEvent(req, res);
 
-    if (!event) return;
+        if (!event) return;
 
-    if (event.status !== "active") {
-        return sendEventError(
-            res,
-            409,
-            "EVENT_UNAVAILABLE",
-            "Cancelled events cannot be edited."
+        if (event.status !== "active") {
+            return sendEventError(
+                res,
+                409,
+                "EVENT_UNAVAILABLE",
+                "Cancelled events cannot be edited."
+            );
+        }
+
+        const result = validateEventUpdate(req.body, event);
+
+        if (result.error) {
+            return sendEventError(
+                res,
+                result.status ?? 400,
+                result.code ?? "VALIDATION_ERROR",
+                result.error
+            );
+        }
+
+        const existing = event.toObject();
+
+        // Validate the complete resulting document.
+        const candidate = new Event({
+            ...existing,
+            ...result.data,
+        });
+
+        try {
+            await candidate.validate();
+        } catch (error) {
+            if (error.name !== "ValidationError") {
+                throw error;
+            }
+
+            return sendEventError(
+                res,
+                400,
+                "VALIDATION_ERROR",
+                error.message
+            );
+        }
+
+        // Match the validated snapshot to prevent concurrent
+        // edits or RSVP changes from invalidating the update.
+        const filter = {
+            _id: event._id,
+            organizerId: req.currentUser.id,
+            status: "active",
+            title: existing.title,
+            description: existing.description,
+            date: existing.date,
+            startTime: existing.startTime,
+            endTime: existing.endTime,
+            timezone: existing.timezone,
+            location: existing.location,
+            category: existing.category,
+            imageUrl: existing.imageUrl,
+            capacity: existing.capacity,
+            attendeeIds: [...existing.attendeeIds],
+        };
+
+        // Update editable fields only.
+        const updatedEvent = await Event.findOneAndUpdate(
+            filter,
+            { $set: result.data },
+            { new: true }
         );
-    }
 
-    const result = validateEventUpdate(req.body, event);
+        if (!updatedEvent) {
+            return sendEventError(
+                res,
+                409,
+                "EVENT_CONFLICT",
+                "The event changed during editing. Please try again."
+            );
+        }
 
-    if (result.error) {
-        return sendEventError(
-            res,
-            result.status ?? 400,
-            result.code ?? "VALIDATION_ERROR",
-            result.error
+        return res.status(200).json(
+            serializeEvent(updatedEvent)
         );
+    } catch (error) {
+        return next(error);
     }
-
-    Object.assign(event, result.data);
-
-    return res.status(200).json(
-        serializeEvent(event)
-    );
-});
+}
 
 // DELETE /api/events/:eventId
-router.delete("/events/:eventId", requireAuth, (req, res) => {
-    const event = findEvent(req, res);
+export async function cancelEvent(req, res, next) {
+    try {
+        const event = await findAuthorizedEvent(req, res);
 
-    if (!event) return;
+        if (!event) return;
 
-    if (event.status !== "active") {
-        return sendEventError(
-            res,
-            409,
-            "EVENT_UNAVAILABLE",
-            "This event is already cancelled."
+        if (event.status !== "active") {
+            return sendEventError(
+                res,
+                409,
+                "EVENT_UNAVAILABLE",
+                "This event is already cancelled."
+            );
+        }
+
+        const cancelledEvent = await Event.findOneAndUpdate(
+            {
+                _id: event._id,
+                organizerId: req.currentUser.id,
+                status: "active",
+            },
+            {
+                $set: {
+                    status: "cancelled",
+                },
+            },
+            { new: true }
         );
+
+        if (!cancelledEvent) {
+            return sendEventError(
+                res,
+                409,
+                "EVENT_UNAVAILABLE",
+                "This event is no longer active."
+            );
+        }
+
+        return res.status(200).json(
+            serializeEvent(cancelledEvent)
+        );
+    } catch (error) {
+        return next(error);
     }
+}
 
-    event.status = "cancelled";
-
-    return res.status(200).json(
-        serializeEvent(event)
-    );
-});
+router.patch("/events/:eventId", requireAuth, updateEvent);
+router.delete("/events/:eventId", requireAuth, cancelEvent);
 
 export default router;
