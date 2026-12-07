@@ -110,7 +110,7 @@ describe("[Elize] Event Editing and Cancellation API #106", function () {
   it("requires authentication for editing", async () => {
     const response = await request(app)
       .patch("/api/events/event-1")
-      .set("Origin", "http://127.0.0.1:5173")
+      .set("Origin", process.env.APP_ALLOWED_ORIGINS.split(",")[0].trim())
       .send({ title: "Unauthorized" });
 
     expect(response.status).to.equal(401);
@@ -209,7 +209,7 @@ describe("[Elize] Event Editing and Cancellation API #106", function () {
   it("requires authentication for cancellation", async () => {
     const response = await request(app)
       .delete("/api/events/event-1")
-      .set("Origin", "http://127.0.0.1:5173");
+      .set("Origin", process.env.APP_ALLOWED_ORIGINS.split(",")[0].trim());
 
     expect(response.status).to.equal(401);
   });

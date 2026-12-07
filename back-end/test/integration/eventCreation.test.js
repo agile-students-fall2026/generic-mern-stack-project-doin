@@ -85,9 +85,8 @@ describe("[Elize] Event Creation API #105", function () {
   it("requires a verified JWT session", async () => {
     const response = await request(app)
       .post("/api/events")
-      .set("Origin", "http://127.0.0.1:5173")
+      .set("Origin", process.env.APP_ALLOWED_ORIGINS.split(",")[0].trim())
       .send(validEvent);
-      
 
     expect(response.status).to.equal(401);
   });
