@@ -233,4 +233,104 @@ describe("[Alpartun] [Elize] MongoDB Event Contracts #181", function () {
         expect(after).to.deep.equal(before);
         expect(await Event.countDocuments()).to.equal(1);
     });
+        it("blocks host RSVP and leave while legacy host entries never occupy a guest place", async () => {
+        const created = await api("post", "/api/events")
+            .send({ ...fixture, capacity: 1 })
+            .expect(201);
+
+        const path = `/api/events/${created.body.id}`;
+
+        // Simulate legacy organizer attendance in the isolated test database.
+        await Event.collection.updateOne(
+            { _id: created.body.id },
+            { $set: { attendeeIds: [host.id] } }
+        );
+
+        for (const method of ["post", "delete"]) {
+            const { body } = await api(method, `${path}/rsvp`)
+                .expect(403);
+
+            expect(body.error.code).to.equal(
+                "ORGANIZER_CANNOT_RSVP"
+            );
+        }
+
+        const details = await api("get", path).expect(200);
+        expect(details.body.attendeeIds).to.deep.equal([]);
+
+        const discovery = await api("get", "/api/events")
+            .expect(200);
+
+        const listed = discovery.body.find(
+            (event) => event.id === created.body.id
+        );
+
+        expect(listed).to.exist;
+        expect(listed.attendeeIds).to.deep.equal([]);
+
+        const joinedEvents = await api(
+            "get",
+            `/api/users/${host.id}/events?type=joined`
+        ).expect(200);
+
+        expect(joinedEvents.body).to.deep.equal([]);
+
+        const joined = await api(
+            "post",
+            `${path}/rsvp`,
+            guestSession
+        ).expect(200);
+
+        expect(joined.body.attendeeIds).to.deep.equal([
+            firstGuest.id,
+        ]);
+    });
+
+    it("prevents overbooking during concurrent capacity editing and RSVP", async () => {
+        const secondGuest = await createAuthenticatedTestUser();
+
+        const secondGuestSession = await createTestSession(
+            Session,
+            secondGuest.id
+        );
+
+        const created = await api("post", "/api/events")
+            .send({ ...fixture, capacity: 2 })
+            .expect(201);
+
+        const path = `/api/events/${created.body.id}`;
+
+        await api("post", `${path}/rsvp`, guestSession)
+            .expect(200);
+
+        const [edited, joined] = await Promise.all([
+            api("patch", path).send({ capacity: 1 }),
+            api("post", `${path}/rsvp`, secondGuestSession),
+        ]);
+
+        expect([edited.status, joined.status])
+            .to.have.members([200, 409]);
+
+        const saved = await Event.findById(created.body.id).lean();
+
+        expect(saved.attendeeIds).to.include(firstGuest.id);
+        expect(saved.attendeeIds.length)
+            .to.be.at.most(saved.capacity);
+
+        expect(new Set(saved.attendeeIds).size)
+            .to.equal(saved.attendeeIds.length);
+
+        if (edited.status === 200) {
+            expect(saved.capacity).to.equal(1);
+            expect(saved.attendeeIds).to.deep.equal([
+                firstGuest.id,
+            ]);
+        } else {
+            expect(saved.capacity).to.equal(2);
+            expect(saved.attendeeIds).to.have.members([
+                firstGuest.id,
+                secondGuest.id,
+            ]);
+        }
+    });
 });
