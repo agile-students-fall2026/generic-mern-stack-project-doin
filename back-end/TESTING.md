@@ -19,7 +19,7 @@ cd back-end
 npm install
 ```
 
-Run all tests:
+Run unit and isolated API tests:
 
 ```bash
 npm test
@@ -78,7 +78,9 @@ Test both successful requests and error responses.
 
 ## Mock Data
 
-Doin uses one shared in-memory data store.
+Legacy Sprint 2 tests use a shared in-memory data store.
+Migrated Sprint 3 integration tests use MongoDB through
+the shared database testing helpers.
 
 Tests that modify or depend on store data should reset it before each test:
 
@@ -575,22 +577,59 @@ Authenticated tests require an existing eligible test user. Canonical seed users
 
 ### Development Seeding
 
-The development seed command uses the shared environment configuration, database connection module, and Mongoose models.
+The implemented development seed command uses the shared
+environment configuration, database connection module,
+and Mongoose models.
 
-The command verifies development mode and the expected database name before inserting missing records. Existing records are preserved, and the database connection is closed when execution finishes.
+From the back-end directory, run:
 
-Live seeding verification remains pending the availability of all shared models and development database access.
+```bash
+npm run seed
+```
 
-The intended development seed command is:
+The command requires NODE_ENV=development and an explicit
+doin_dev database in MONGODB_URI.
 
-`npm run seed`
+It validates the connected database and canonical fixtures,
+checks account collisions, and inserts missing records
+without overwriting existing records.
 
-Development seeding must not run automatically during normal server startup. Authentication sessions are never seeded.
+Development seeding must not run concurrently with account
+creation or modification. Coordinate access with the team
+before seeding the shared development database.
 
-The executable seed command remains pending integration with the shared database connection and Mongoose models.
+Development seeding does not run automatically during
+normal server startup. Authentication sessions are never
+seeded.
 
 ### Integration Status
 
-The initial database safety, fixture, development seeding, and authentication helper unit tests are implemented.
+The shared database connection, database safety helpers,
+canonical fixtures, development seeding, authentication
+helpers, and live integration testing infrastructure
+are implemented.
 
-Live Atlas connectivity, database cleanup, persistent seeding, and JWT session integration must be verified before the database testing infrastructure is considered complete.
+Live MongoDB tests are available through:
+
+```bash
+npm run test:integration
+npm run test:integration:coverage
+```
+
+These commands load the private .env.test configuration
+and require an isolated, verified test database.
+
+Individual integration coverage can be generated with:
+
+```bash
+npm run test:integration:coverage -- --grep '\[Alpartun\]'
+```
+
+Replace Alpartun with the relevant developer's test label.
+
+Remaining feature migrations and final cross-feature
+regression verification are tracked in
+[#189](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/189).
+
+See the [Browser integration](#browser-integration)
+section for browser regression testing instructions.
