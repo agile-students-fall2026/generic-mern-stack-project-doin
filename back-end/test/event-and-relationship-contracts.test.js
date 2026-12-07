@@ -1,3 +1,4 @@
+import { mockEventAuthentication } from "./helpers/eventAuth.js";
 import { expect } from "chai";
 import { app, request } from "./helpers/http.js";
 import { resetStore, store } from "../src/data/store.js";
@@ -7,14 +8,34 @@ const host = "user-alex";
 const firstGuest = "user-jordan";
 const existingEvent = "/api/events/event-1";
 const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf7sAAAAASUVORK5CYII=";
-const api = (method, path, user = host) => request(app)[method](path).set("Mock-User-Id", user);
+let auth;
+
+const api = (method, path, user = host) => {
+  const req = request(app)[method](path);
+
+  const requiresJwt =
+    (method === "post" && path === "/api/events") ||
+    (["patch", "delete"].includes(method) &&
+      /^\/api\/events\/[^/]+$/.test(path));
+
+  return requiresJwt
+    ? req.set("Cookie", auth.cookie(user))
+    : req.set("Mock-User-Id", user);
+};
 const fixture = {
   title: "Printmaking workshop", description: "Learn printmaking.", date: "2030-06-10",
   startTime: "13:00", endTime: "14:00", category: "Art", location: "Queens",
 };
 
 describe("[Alpartun] Event scheduling, guest capacity, images, and relationship contracts", () => {
-  beforeEach(() => resetStore());
+  beforeEach(() => {
+    resetStore();
+    auth = mockEventAuthentication(app);
+  });
+
+  afterEach(() => {
+    auth.restore();
+  });
 
   it("publishes versioned worldwide timezone options and country and alias mappings", async () => {
     const { body } = await request(app).get("/api/events/timezones").expect(200);
