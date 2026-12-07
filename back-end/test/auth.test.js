@@ -2,7 +2,7 @@ import { scryptSync } from 'node:crypto'
 import { mock } from 'node:test'
 import { expect } from 'chai'
 import { app, request } from './helpers/http.js'
-import { seeds } from '../src/data/seeds.js'
+import { getUserFixtures } from './helpers/fixtures.js'
 import Session from '../src/models/Session.js'
 import User from '../src/models/User.js'
 
@@ -261,8 +261,8 @@ describe('[Alpartun] Authentication API', () => {
     })
 
     it('rejects login for a seeded profile without credentials', async () => {
-      const { id, ...seededUser } = seeds.users[0]
-      await User.create({ _id: id, ...seededUser })
+      const [seededUser] = getUserFixtures()
+      await User.create(seededUser)
 
       const response = await logIn({ ...credentials, email: seededUser.email })
 
