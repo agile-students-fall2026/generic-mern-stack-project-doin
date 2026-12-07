@@ -171,6 +171,69 @@ describe("[Maurice] Live Connections Integration", function () {
     });
   }
 
+async function assertInactiveRelationship(requestId, expectedStatus) {
+  const outgoing = await getRequests(
+    alexSession,
+    alex._id
+  );
+
+  const incoming = await getRequests(
+    jordanSession,
+    jordan._id
+  );
+
+  expect(outgoing.status).to.equal(200);
+  expect(incoming.status).to.equal(200);
+
+  expect(outgoing.body).to.deep.equal([]);
+  expect(incoming.body).to.deep.equal([]);
+
+  const alexConnections = await getConnections(
+    alexSession,
+    alex._id
+  );
+
+  const jordanConnections = await getConnections(
+    jordanSession,
+    jordan._id
+  );
+
+  expect(alexConnections.status).to.equal(200);
+  expect(jordanConnections.status).to.equal(200);
+
+  expect(alexConnections.body).to.deep.equal([]);
+  expect(jordanConnections.body).to.deep.equal([]);
+
+  expect(await countActiveRelationships())
+    .to.equal(0);
+
+  // Terminal requests cannot transition again.
+  const transitions = [
+    [jordanSession, "accepted"],
+    [jordanSession, "declined"],
+    [alexSession, "cancelled"],
+  ];
+
+  for (const [session, status] of transitions) {
+    const response = await updateRequest(
+      session,
+      requestId,
+      status
+    );
+
+    expect(response.status).to.equal(409);
+    expect(response.body.error.code)
+      .to.equal("INVALID_TRANSITION");
+  }
+
+  const stored = await ConnectionRequest.findById(
+    requestId
+  );
+
+  expect(stored.status).to.equal(expectedStatus);
+}
+
+
   describe("Connection request creation", () => {
     it("persists a pending connection request", async () => {
       const requestId = await createPendingRequest();
@@ -386,56 +449,83 @@ describe("[Maurice] Live Connections Integration", function () {
       expect(stored.status).to.equal("accepted");
     });
 
-    it("allows the recipient to decline and receive a new request", async () => {
-      const requestId = await createPendingRequest();
+     
+it("allows the recipient to decline and receive a new request", async () => {
+  const requestId = await createPendingRequest();
 
-      const response = await updateRequest(
-        jordanSession,
-        requestId,
-        "declined"
-      );
+  const response = await updateRequest(
+    jordanSession,
+    requestId,
+    "declined"
+  );
 
-      expect(response.status).to.equal(200);
+  expect(response.status).to.equal(200);
+  expect(response.body.status).to.equal("declined");
 
-      const stored = await ConnectionRequest.findById(
-        requestId
-      );
+  await assertInactiveRelationship(
+    requestId,
+    "declined"
+  );
 
-      expect(stored.status).to.equal("declined");
+  const newRequest = await sendRequest(
+    alexSession,
+    jordan._id
+  );
 
-      const newRequest = await sendRequest(
-        alexSession,
-        jordan._id
-      );
+  expect(newRequest.status).to.equal(201);
+  expect(newRequest.body.id).not.to.equal(requestId);
+  expect(newRequest.body.status).to.equal("pending");
 
-      expect(newRequest.status).to.equal(201);
-      expect(newRequest.body.id).not.to.equal(requestId);
-    });
+  expect(await countActiveRelationships())
+    .to.equal(1);
 
-    it("allows the sender to cancel and resend a request", async () => {
-      const requestId = await createPendingRequest();
+  const previous = await ConnectionRequest.findById(
+    requestId
+  );
 
-      const response = await updateRequest(
-        alexSession,
-        requestId,
-        "cancelled"
-      );
+  expect(previous.status).to.equal("declined");
+});
 
-      expect(response.status).to.equal(200);
 
-      const stored = await ConnectionRequest.findById(
-        requestId
-      );
+    
 
-      expect(stored.status).to.equal("cancelled");
+    
+it("allows the sender to cancel and resend a request", async () => {
+  const requestId = await createPendingRequest();
 
-      const newRequest = await sendRequest(
-        alexSession,
-        jordan._id
-      );
+  const response = await updateRequest(
+    alexSession,
+    requestId,
+    "cancelled"
+  );
 
-      expect(newRequest.status).to.equal(201);
-    });
+  expect(response.status).to.equal(200);
+  expect(response.body.status).to.equal("cancelled");
+
+  await assertInactiveRelationship(
+    requestId,
+    "cancelled"
+  );
+
+  const newRequest = await sendRequest(
+    alexSession,
+    jordan._id
+  );
+
+  expect(newRequest.status).to.equal(201);
+  expect(newRequest.body.id).not.to.equal(requestId);
+  expect(newRequest.body.status).to.equal("pending");
+
+  expect(await countActiveRelationships())
+    .to.equal(1);
+
+  const previous = await ConnectionRequest.findById(
+    requestId
+  );
+
+  expect(previous.status).to.equal("cancelled");
+});
+
 
     it("prevents the sender from accepting or declining", async () => {
       const requestId = await createPendingRequest();

@@ -552,11 +552,11 @@ These integration tests use actual Mongoose models, persistent JWT sessions, and
 
 | File | Tests |
 |---|---:|
-| `test/integration/rsvp.test.js` | 16 |
-| `test/integration/my-events.test.js` | 15 |
+| `test/integration/rsvp.test.js` | 18  |
+| `test/integration/my-events.test.js` | 15   |
 | `test/integration/connections.test.js` | 36 |
 | `test/integration/participation-persistence.test.js` | 7 |
-| **Total** | **74** |
+| **Total** | **76** |
 
 ### Verified Behavior
 
@@ -572,6 +572,10 @@ These integration tests use actual Mongoose models, persistent JWT sessions, and
 - Both participants can disconnect and establish new connections.
 - Private user and internal database fields are excluded from API responses.
 - Participation, relationships, and JWT sessions persist across database reconnections.
+- Concurrent RSVP and event cancellation preserve a consistent database state.
+- Unauthenticated leave requests return 401 without modifying attendance.
+- Declined and cancelled requests disappear from both users' pending lists, reject further status transitions, and permit replacement requests.
+
 
 ### Running the Tests
 
@@ -604,7 +608,7 @@ npm run test:integration:coverage -- --grep '\[Maurice\]'
 Verified December 7, 2026:
 
 - 74 new live participation and connection integration tests.
-- 91 total Maurice-owned integration tests passing.
+- 93 total Maurice-owned integration tests passing.
 - Individual unit test line coverage: 67.86%.
 - Individual integration test line coverage: 63.61%.
 - Participation route unit test coverage: 100%.

@@ -309,6 +309,31 @@ describe("[Maurice] Live RSVP Integration", function () {
       expect((await getStoredEvent()).attendeeIds)
         .to.deep.equal([]);
     });
+
+it("rejects unauthenticated leave requests without removing existing attendees", async () => {
+  const joined = await join(guestSession);
+
+  expect(joined.status).to.equal(200);
+
+  const response = await request(app)
+    .delete(`/api/events/${event._id}/rsvp`)
+    .set(
+      "Origin",
+      process.env.APP_ALLOWED_ORIGINS
+        .split(",")[0].trim()
+    );
+
+  expect(response.status).to.equal(401);
+
+  expect(response.body.error.code)
+    .to.equal("AUTH_REQUIRED");
+
+  const stored = await getStoredEvent();
+
+  expect(stored.attendeeIds)
+    .to.deep.equal([guest._id]);
+});
+
   });
 
   describe("Concurrent attendance operations", () => {
@@ -417,4 +442,50 @@ describe("[Maurice] Live RSVP Integration", function () {
         .to.equal("EVENT_FULL");
     });
   });
+
+it("preserves consistent event state during concurrent RSVP and cancellation", async () => {
+  const [rsvp, cancellation] = await Promise.all([
+    join(guestSession),
+
+    authenticateRequest(
+      request(app).delete(`/api/events/${event._id}`),
+      hostSession
+    ),
+  ]);
+
+  expect(cancellation.status).to.equal(200);
+  expect(rsvp.status).to.be.oneOf([200, 409]);
+
+  const stored = await getStoredEvent();
+
+  expect(stored.status).to.equal("cancelled");
+  expect(stored.capacity).to.equal(event.capacity);
+
+  if (rsvp.status === 200) {
+    // RSVP completed before cancellation.
+    expect(stored.attendeeIds)
+      .to.deep.equal([guest._id]);
+  } else {
+    // Cancellation completed before RSVP.
+    expect(rsvp.body.error.code)
+      .to.equal("EVENT_UNAVAILABLE");
+
+    expect(stored.attendeeIds)
+      .to.deep.equal([]);
+  }
+
+  // No new guests can join after cancellation.
+  const lateRsvp = await join(secondGuestSession);
+
+  expect(lateRsvp.status).to.equal(409);
+  expect(lateRsvp.body.error.code)
+    .to.equal("EVENT_UNAVAILABLE");
+
+  const finalEvent = await getStoredEvent();
+
+  expect(finalEvent.status).to.equal("cancelled");
+  expect(finalEvent.attendeeIds)
+    .to.deep.equal(stored.attendeeIds);
+});
+
 });
