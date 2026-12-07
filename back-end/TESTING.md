@@ -118,6 +118,17 @@ operations. Atlas transaction checks require an isolated test database.
 
 Check HTTP status codes and JSON responses.
 
+### Authorization audit (#190)
+
+`test/jwt-authorization.test.js` checks every protected route
+against the session rules: no cookie, a malformed token, an
+expired token, a token signed with another secret, and the
+legacy `Mock-User-Id` header are all rejected with 401, and a
+second signed in user gets 403 on the first user's profile,
+interests, events, My Events, connection requests, and
+connections. The audit found no route that trusts a supplied
+identity field or exposes credentials in a response.
+
 ### Connection Request Model (#182)
 
 The ConnectionRequest model stores pending requests, accepted connections, and inactive relationship history.
