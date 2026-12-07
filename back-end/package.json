@@ -11,7 +11,10 @@
     "dev": "node --watch src/server.js",
     "test": "mocha",
     "test:coverage": "c8 mocha",
-    "test:coverage:individual": "c8 --reports-dir=coverage/individual mocha"
+    "test:coverage:individual": "c8 --reports-dir=coverage/individual mocha",
+    "test:integration": "node --env-file=.env.test ./node_modules/mocha/bin/mocha.js --no-config --fail-zero \"test/integration/**/*.test.js\"",
+    "test:integration:coverage": "c8 node --env-file=.env.test ./node_modules/mocha/bin/mocha.js --no-config --fail-zero \"test/integration/**/*.test.js\"",
+    "seed": "node scripts/seed.js"
   },
   "dependencies": {
     "cookie": "^0.7.2",
