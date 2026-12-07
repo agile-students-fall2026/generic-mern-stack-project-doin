@@ -188,5 +188,39 @@ describe("[Elize] Event Creation API #105", function () {
     expect(response.status).to.equal(400);
     expect(response.body.error.code).to.equal("VALIDATION_ERROR");
   });
+
+    it("uses default values when optional fields are omitted", async () => {
+    const { capacity, ...data } = validEvent;
+    const response = await createEvent(data);
+
+    expect(response.status).to.equal(201);
+    expect(response.body.capacity).to.equal(20);
+    expect(response.body.timezone).to.equal("America/New_York");
+    expect(response.body.status).to.equal("active");
+    expect(response.body.attendeeIds).to.deep.equal([]);
+  });
+
+  it("rejects invalid capacity values", async () => {
+    for (const capacity of [0, -1, 2.5]) {
+      const response = await createEvent({
+        ...validEvent,
+        capacity,
+      });
+
+      expect(response.status).to.equal(400);
+    }
+  });
+
+  it("rejects invalid categories without creating an event", async () => {
+    const count = await Event.countDocuments();
+
+    const response = await createEvent({
+      ...validEvent,
+      category: "InvalidCategory",
+    });
+
+    expect(response.status).to.equal(400);
+    expect(await Event.countDocuments()).to.equal(count);
+  });
   });
 
