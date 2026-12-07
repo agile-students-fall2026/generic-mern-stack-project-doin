@@ -28,10 +28,11 @@ import EditEvent from "./pages/EditEvent";
 import SessionBoundary from "./Components/SessionBoundary";
 import ToastProvider from "./Components/ToastProvider";
 import { getUserEvents } from "./api";
+import { useAuth } from "./AuthContext";
+import AuthProvider from "./AuthProvider";
 import useApiData from "./useApiData";
-import useForegroundRefresh from "./useForegroundRefresh";
 import useRelationships from "./useRelationships";
-import { signedInPath, useSession } from "./useSession";
+import { signedInPath } from "./useSession";
 
 function loadMyEvents(userId, signal) {
   return getUserEvents(userId, undefined, signal);
@@ -52,18 +53,19 @@ function PageNotFound({ user }) {
 }
 
 function AppRoutes() {
-  const auth = useSession();
+  const { session } = useAuth();
+  const identity = session.user ? `user:${session.user.id}` : "signed-out";
   return (
-    <ToastProvider key={auth.logoutVersion}>
-      <SessionRoutes {...auth} />
+    <ToastProvider key={identity}>
+      <SessionRoutes />
     </ToastProvider>
   );
 }
 
-function SessionRoutes({ session, restoreSession, saveSession, updateSessionUser, clearSession }) {
+function SessionRoutes() {
+  const { session, restoreSession, updateSessionUser, foregroundRevision } = useAuth();
   const { user } = session;
   const location = useLocation();
-  const foregroundRevision = useForegroundRefresh();
   const refreshKey = `${location.key}:${foregroundRevision}`;
   const sessionDestination = user ? signedInPath(user) : session.afterLogout ? "/" : "/login";
 
@@ -84,13 +86,13 @@ function SessionRoutes({ session, restoreSession, saveSession, updateSessionUser
         path="/"
         element={
           <SessionBoundary session={session} onRetry={restoreSession}>
-            {user ? <Navigate to={sessionDestination} replace /> : <Welcome />}
+            {user || session.message ? <Navigate to={sessionDestination} replace /> : <Welcome />}
           </SessionBoundary>
         }
       />
 
-      <Route path="/login" element={<Login onUserChange={saveSession} />} />
-      <Route path="/register" element={<Register onUserChange={saveSession} />} />
+      <Route path="/login" element={user ? <Navigate to={sessionDestination} replace /> : <Login />} />
+      <Route path="/register" element={user ? <Navigate to={sessionDestination} replace /> : <Register />} />
 
       <Route
         element={
@@ -105,7 +107,7 @@ function SessionRoutes({ session, restoreSession, saveSession, updateSessionUser
       >
         <Route
           path="/select-interests"
-          element={<SelectInterests user={user} onUserChange={saveSession} />}
+          element={<SelectInterests user={user} onUserChange={updateSessionUser} />}
         />
         <Route
           path="/setup-profile"
@@ -128,15 +130,9 @@ function SessionRoutes({ session, restoreSession, saveSession, updateSessionUser
       >
         <Route
           path="/profile"
-          element={
-            <Profile
-              userId={userId}
-              refreshKey={refreshKey}
-              onLogout={clearSession}
-            />
-          }
+          element={<Profile userId={userId} refreshKey={refreshKey} />}
         />
-        <Route path="/edit-profile" element={<EditProfile onUserChange={updateSessionUser} />} />
+        <Route path="/edit-profile" element={<EditProfile />} />
         <Route path="/create-event" element={<CreateEvent />} />
         <Route
           path="/my-events"
@@ -195,7 +191,7 @@ function SessionRoutes({ session, restoreSession, saveSession, updateSessionUser
         path="*"
         element={
           <SessionBoundary session={session} onRetry={restoreSession}>
-            <PageNotFound user={user} />
+            {session.message ? <Navigate to={sessionDestination} replace /> : <PageNotFound user={user} />}
           </SessionBoundary>
         }
       />
@@ -206,7 +202,9 @@ function SessionRoutes({ session, restoreSession, saveSession, updateSessionUser
 export default function App() {
   return (
     <BrowserRouter>
-      <AppRoutes />
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
     </BrowserRouter>
   );
 }

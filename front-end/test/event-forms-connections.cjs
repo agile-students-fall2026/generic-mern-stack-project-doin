@@ -1,9 +1,8 @@
 const assert = require("node:assert/strict");
-const { once } = require("node:events");
 const { mkdir, mkdtemp, writeFile } = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
+const { startLegacyBrowserServer } = require("./legacy-browser-server.cjs");
 
 const root = path.resolve(__dirname, "../..");
 const clientDirectory = path.resolve(process.env.DOIN_CLIENT_DIR ?? path.join(root, "front-end/dist"));
@@ -50,7 +49,7 @@ async function check(name, run) {
 
 async function api(context, method, route, status, user, data) {
   const response = await context.request.fetch(origin + "/api" + route, {
-    method, headers: user ? { "Mock-User-Id": user } : {}, data,
+    method, headers: { Origin: origin, ...(user && { "Mock-User-Id": user }) }, data,
   });
   assert.equal(response.status(), status, route + " " + await response.text());
   return response.json();
@@ -63,8 +62,10 @@ async function openSession(browser) {
   page.setDefaultTimeout(6500);
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("response", (response) => {
-    if (response.url().startsWith(origin) && response.status() >= 400) {
-      httpFailures.push([response.status(), new URL(response.url()).pathname]);
+    const { pathname } = new URL(response.url());
+    if (response.url().startsWith(origin) && response.status() >= 400
+      && !(response.status() === 401 && pathname === "/api/users/me")) {
+      httpFailures.push([response.status(), pathname]);
     }
   });
   return { page, context };
@@ -75,12 +76,8 @@ async function signIn(browser, name, username) {
   const { page, context } = session;
   const email = username + "@example.test";
   session.user = await api(context, "POST", "/auth/register", 201, null, { name, email, password });
-  await api(context, "POST", "/profiles", 200, session.user.id, { username, interests: ["Art"] });
-  await visit(page, "/login", "Welcome back");
-  await page.locator("#login-email").fill(email);
-  await page.locator("#login-password").fill(password);
-  await button(page, "Log in").click();
-  await heading(page, "Discover People").waitFor();
+  await api(context, "POST", "/profiles", 200, null, { username, interests: ["Art"] });
+  await visit(page, "/discover", "Discover People");
   return session;
 }
 
@@ -194,12 +191,11 @@ async function main() {
   output = process.env.DOIN_BROWSER_OUTPUT_DIR ?? await mkdtemp(path.join(os.tmpdir(), "doin-forms-connections-"));
   await mkdir(output, { recursive: true });
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
-  const { createApp } = await import(pathToFileURL(path.join(root, "back-end/src/app.js")));
-  const server = createApp({ clientDirectory }).listen(0, "127.0.0.1");
+  const testServer = await startLegacyBrowserServer(root, clientDirectory);
+  const { server } = testServer;
+  origin = testServer.origin;
   let browser;
   try {
-    await once(server, "listening");
-    origin = "http://127.0.0.1:" + server.address().port;
     browser = await chromium.launch();
     const owner = await signIn(browser, "Maya Rivera", "mayarivera");
     const sender = await signIn(browser, "Noah Bennett", "noahbennett");

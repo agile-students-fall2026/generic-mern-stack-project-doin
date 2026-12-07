@@ -6,12 +6,14 @@ import CatalogStatus from "../Components/CatalogStatus";
 import { useInterestCatalog } from "../useCatalog";
 import { profileBodyError, profileBodyFits, profilePhotoTypes } from "../profilePhoto";
 import useProfilePhoto from "../useProfilePhoto";
-import { currentUserId, getUserById, updateProfile } from "../api";
+import { getUserById, updateProfile } from "../api";
+import { useAuth } from "../AuthContext";
 import useSubmission from "../useSubmission";
 import useToast from "../useToast";
 import "./EditProfile.css";
 
-export default function EditProfile({ onUserChange }) {
+export default function EditProfile() {
+  const { session, updateSessionUser } = useAuth();
   const [name, setName] = useState("");
   const photo = useProfilePhoto();
   const { setPhoto, imageUrl } = photo;
@@ -29,7 +31,7 @@ export default function EditProfile({ onUserChange }) {
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
   const photoInputRef = useRef(null);
-  const userId = currentUserId();
+  const userId = session.user?.id;
 
   // The form starts from the profile the back end returns (#101), using
   // the shared profile endpoint from #98.
@@ -96,7 +98,7 @@ export default function EditProfile({ onUserChange }) {
     submit(
       (signal) => updateProfile(userId, fields, signal),
       (profile) => {
-        onUserChange(profile);
+        updateSessionUser(profile);
         showSuccess("Profile saved.");
         navigate("/profile", { replace: true });
       },

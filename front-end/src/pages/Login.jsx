@@ -1,12 +1,10 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { logIn } from "../api";
-import { signedInPath } from "../useSession";
-import useSubmission from "../useSubmission";
+import { Link } from "react-router";
+import { useAuth } from "../AuthContext";
 import "./Auth.css";
 
-export default function Login({ onUserChange }) {
-  const navigate = useNavigate();
+export default function Login() {
+  const { login, authPending, session } = useAuth();
 
   const [formData, setFormData] = useState({
     email: "",
@@ -15,7 +13,7 @@ export default function Login({ onUserChange }) {
 
   const [errors, setErrors] = useState({});
   const [resetMessage, setResetMessage] = useState("");
-  const { pending, error, setError, submit } = useSubmission();
+  const [error, setError] = useState("");
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -32,8 +30,9 @@ export default function Login({ onUserChange }) {
     setError("");
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+    if (authPending) return;
 
     const newErrors = {};
 
@@ -55,13 +54,12 @@ export default function Login({ onUserChange }) {
     }
 
     const credentials = { email: formData.email.trim(), password: formData.password };
-    submit(
-      (signal) => logIn(credentials, signal),
-      (user) => {
-        onUserChange(user);
-        navigate(signedInPath(user));
-      },
-    );
+    setError("");
+    try {
+      await login(credentials);
+    } catch (failure) {
+      setError(failure.message);
+    }
   }
 
   function handleForgotPassword() {
@@ -84,6 +82,7 @@ export default function Login({ onUserChange }) {
           onSubmit={handleSubmit}
           noValidate
         >
+          {session.message && <p className="auth-notice" role="status">{session.message}</p>}
           <div className="auth-field">
             <label className="doin-label" htmlFor="login-email">Email</label>
             <input
@@ -94,6 +93,7 @@ export default function Login({ onUserChange }) {
               placeholder="you@example.com"
               autoComplete="email"
               value={formData.email}
+              disabled={authPending}
               onChange={handleChange}
               aria-invalid={Boolean(errors.email)}
               aria-describedby={errors.email ? "login-email-error" : undefined}
@@ -116,6 +116,7 @@ export default function Login({ onUserChange }) {
               placeholder="Enter your password"
               autoComplete="current-password"
               value={formData.password}
+              disabled={authPending}
               onChange={handleChange}
               aria-invalid={Boolean(errors.password)}
               aria-describedby={errors.password ? "login-password-error" : undefined}
@@ -129,7 +130,7 @@ export default function Login({ onUserChange }) {
           </div>
 
           <div className="auth-forgot">
-            <button type="button" onClick={handleForgotPassword}>
+            <button type="button" onClick={handleForgotPassword} disabled={authPending}>
               Forgot password?
             </button>
           </div>
@@ -146,10 +147,10 @@ export default function Login({ onUserChange }) {
             <button
               type="submit"
               className="doin-button doin-button--primary auth-primary-button"
-              aria-busy={pending}
-              disabled={pending}
+              aria-busy={authPending}
+              disabled={authPending}
             >
-              {pending ? "Logging in…" : "Log in"}
+              {authPending ? "Logging in…" : "Log in"}
             </button>
 
             <p className="auth-switch">

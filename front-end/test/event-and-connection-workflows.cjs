@@ -1,8 +1,7 @@
 const assert = require("node:assert/strict");
-const { once } = require("node:events");
 const { mkdir, writeFile } = require("node:fs/promises");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
+const { startLegacyBrowserServer } = require("./legacy-browser-server.cjs");
 
 const repo = path.resolve(process.env.DOIN_REPO_DIR ?? path.join(__dirname, "../.."));
 const clientDirectory = path.resolve(process.env.DOIN_CLIENT_DIR ?? path.join(repo, "front-end/dist"));
@@ -19,7 +18,7 @@ const toast = (page) => page.getByRole("region", { name: "Notification" });
 
 async function api(context, method, route, status, id, data) {
   const response = await context.request.fetch(origin + "/api" + route, {
-    method, data, headers: id ? { "Mock-User-Id": id } : undefined,
+    method, data, headers: { Origin: origin, ...(id && { "Mock-User-Id": id }) },
   });
   assert.equal(response.status(), status, (await response.body()).toString());
   return status === 204 ? null : response.json();
@@ -28,11 +27,8 @@ async function api(context, method, route, status, id, data) {
 async function signup(context, name, username) {
   const actor = await api(context, "POST", "/auth/register", 201, null,
     { name, email: username + "@example.test", password: "DoinTest!234" });
-  await api(context, "POST", "/profiles", 200, actor.id, { username });
+  await api(context, "POST", "/profiles", 200, null, { username });
   const page = await context.newPage();
-  await page.addInitScript((id) => {
-    if (!sessionStorage.getItem("doin.currentUserId")) sessionStorage.setItem("doin.currentUserId", id);
-  }, actor.id);
   return { context, page, id: actor.id };
 }
 
@@ -71,10 +67,9 @@ async function dismissToast(page, message) {
 async function main() {
   await mkdir(output, { recursive: true });
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
-  const { createApp } = await import(pathToFileURL(path.join(repo, "back-end/src/app.js")));
-  const server = createApp({ clientDirectory }).listen(0, "127.0.0.1");
-  await once(server, "listening");
-  origin = "http://127.0.0.1:" + server.address().port;
+  const testServer = await startLegacyBrowserServer(repo, clientDirectory);
+  const { server } = testServer;
+  origin = testServer.origin;
   const scenarios = [];
   const errors = [];
   const layouts = [];

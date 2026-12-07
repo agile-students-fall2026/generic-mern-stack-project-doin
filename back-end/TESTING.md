@@ -19,7 +19,7 @@ cd back-end
 npm install
 ```
 
-Run all tests:
+Run unit and isolated API tests:
 
 ```bash
 npm test
@@ -78,7 +78,9 @@ Test both successful requests and error responses.
 
 ## Mock Data
 
-Doin uses one shared in-memory data store.
+Legacy Sprint 2 tests use a shared in-memory data store.
+Migrated Sprint 3 integration tests use MongoDB through
+the shared database testing helpers.
 
 Tests that modify or depend on store data should reset it before each test:
 
@@ -153,6 +155,47 @@ npm test -- --grep '\[Maurice\] Participation and Connection'
 
 These unit tests do not require a running MongoDB instance. Route-level JWT authorization and database concurrency verification are completed through the corresponding API implementation and integration testing tasks.
 
+## MongoDB RSVP and Leave API (#183)
+
+RSVP and leave operations use the shared Event model and verified JWT authentication.
+
+The API uses atomic conditional updates with $addToSet and $pull to prevent duplicate registrations, overbooking, and invalid attendance changes.
+
+The focused tests use test/helpers/participationDb.js to mock database operations while exercising the real Express routes and authentication middleware.
+
+Run the RSVP and leave tests:
+
+```bash
+npm test -- --grep '\[Maurice\] MongoDB RSVP API'
+```
+
+Tests cover successful participation, cancelled events, capacity restrictions, host restrictions, authentication, serialization, and simulated concurrent attendance updates.
+
+Live database concurrency and persistence verification remain part of isolated database integration testing through #164 and #187.
+
+## MongoDB My Events API (#184)
+
+My Events retrieves active events directly from the shared Event model using verified JWT authentication.
+
+The endpoint supports joined, hosting, and unfiltered results while enforcing private resource ownership and excluding cancelled events.
+
+The API tests reuse test/helpers/participationDb.js to exercise authentication, database query construction, event serialization, and participation consistency.
+
+Run the focused tests:
+
+```bash
+npm test -- --grep '\[Maurice\] MongoDB My Events API'
+```
+
+Run all MongoDB participation tests:
+
+```bash
+npm test -- --grep '\[Maurice\] MongoDB (RSVP|My Events) API'
+```
+
+Tests cover event filters, ownership restrictions, invalid identifiers, authentication, cancelled events, empty results, and consistency following RSVP and leave operations.
+
+Live database persistence, event management integration, and frontend compatibility remain part of final integration testing.
 ## MongoDB Connections API (#185)
 
 The Connections API uses the shared ConnectionRequest and User models with JWT-based authentication.
@@ -534,22 +577,59 @@ Authenticated tests require an existing eligible test user. Canonical seed users
 
 ### Development Seeding
 
-The development seed command uses the shared environment configuration, database connection module, and Mongoose models.
+The implemented development seed command uses the shared
+environment configuration, database connection module,
+and Mongoose models.
 
-The command verifies development mode and the expected database name before inserting missing records. Existing records are preserved, and the database connection is closed when execution finishes.
+From the back-end directory, run:
 
-Live seeding verification remains pending the availability of all shared models and development database access.
+```bash
+npm run seed
+```
 
-The intended development seed command is:
+The command requires NODE_ENV=development and an explicit
+doin_dev database in MONGODB_URI.
 
-`npm run seed`
+It validates the connected database and canonical fixtures,
+checks account collisions, and inserts missing records
+without overwriting existing records.
 
-Development seeding must not run automatically during normal server startup. Authentication sessions are never seeded.
+Development seeding must not run concurrently with account
+creation or modification. Coordinate access with the team
+before seeding the shared development database.
 
-The executable seed command remains pending integration with the shared database connection and Mongoose models.
+Development seeding does not run automatically during
+normal server startup. Authentication sessions are never
+seeded.
 
 ### Integration Status
 
-The initial database safety, fixture, development seeding, and authentication helper unit tests are implemented.
+The shared database connection, database safety helpers,
+canonical fixtures, development seeding, authentication
+helpers, and live integration testing infrastructure
+are implemented.
 
-Live Atlas connectivity, database cleanup, persistent seeding, and JWT session integration must be verified before the database testing infrastructure is considered complete.
+Live MongoDB tests are available through:
+
+```bash
+npm run test:integration
+npm run test:integration:coverage
+```
+
+These commands load the private .env.test configuration
+and require an isolated, verified test database.
+
+Individual integration coverage can be generated with:
+
+```bash
+npm run test:integration:coverage -- --grep '\[Alpartun\]'
+```
+
+Replace Alpartun with the relevant developer's test label.
+
+Remaining feature migrations and final cross-feature
+regression verification are tracked in
+[#189](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/189).
+
+See the [Browser integration](#browser-integration)
+section for browser regression testing instructions.
