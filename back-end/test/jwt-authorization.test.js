@@ -77,6 +77,44 @@ describe("[Alp] JWT authorization across protected routes", function () {
     return `doin_session=${token}`;
   }
 
+  // Creates the session record first, then signs its token
+  // with the wrong secret. The record exists and matches the
+  // token, so a rejection can only come from the signature
+  // check, never from a missing session record.
+  function wrongSignatureCookie(userId) {
+    const sessionId = randomUUID();
+    const issuedAt = Math.floor(Date.now() / 1000);
+    sessions.set(sessionId, {
+      _id: sessionId,
+      userId,
+      createdAt: new Date(issuedAt * 1000),
+      expiresAt: new Date((issuedAt + SESSION_LIFETIME_SECONDS) * 1000),
+      revokedAt: null,
+    });
+    const token = signSessionToken({ userId, sessionId, issuedAt }, randomBytes(32));
+    return `doin_session=${token}`;
+  }
+
+  // Creates a session record that is already revoked, the
+  // state signing out leaves behind, with a correctly signed
+  // token for it.
+  function revokedCookie(userId) {
+    const sessionId = randomUUID();
+    const issuedAt = Math.floor(Date.now() / 1000);
+    sessions.set(sessionId, {
+      _id: sessionId,
+      userId,
+      createdAt: new Date(issuedAt * 1000),
+      expiresAt: new Date((issuedAt + SESSION_LIFETIME_SECONDS) * 1000),
+      revokedAt: new Date(),
+    });
+    const token = signSessionToken(
+      { userId, sessionId, issuedAt },
+      app.locals.authConfig.jwtSecret,
+    );
+    return `doin_session=${token}`;
+  }
+
   beforeEach(function () {
     documents = new Map();
     sessions = new Map();
@@ -194,6 +232,22 @@ describe("[Alp] JWT authorization across protected routes", function () {
       const res = await call(route).set("Cookie", wrongSecretCookie("user-alex"));
       expect(res.status, route[1]).to.equal(401);
       expect(res.body.error.code, route[1]).to.equal("INVALID_TOKEN");
+    }
+  });
+
+  it("rejects a wrong signature even when the session record exists", async function () {
+    for (const route of protectedRoutes) {
+      const res = await call(route).set("Cookie", wrongSignatureCookie("user-alex"));
+      expect(res.status, route[1]).to.equal(401);
+      expect(res.body.error.code, route[1]).to.equal("INVALID_TOKEN");
+    }
+  });
+
+  it("rejects every protected route with a revoked session", async function () {
+    for (const route of protectedRoutes) {
+      const res = await call(route).set("Cookie", revokedCookie("user-alex"));
+      expect(res.status, route[1]).to.equal(401);
+      expect(res.body.error.code, route[1]).to.equal("SESSION_REVOKED");
     }
   });
 
@@ -328,6 +382,82 @@ describe("[Alp] JWT authorization across protected routes", function () {
       .set("Cookie", signIn("user-alex"));
 
     expect(res.status).to.equal(200);
+    expect(res.body).to.not.have.property("email");
+    expect(res.body).to.not.have.property("credentials");
+    expect(res.body).to.not.have.property("password");
+  });
+
+  it("rejected mutations leave the records unchanged", async function () {
+    const noSignIn = await request(app)
+      .patch("/api/events/event-1")
+      .send({ title: "Changed without sign in" });
+    expect(noSignIn.status).to.equal(401);
+    expect(db.events[0].title).to.equal("Tennis Meetup");
+
+    const cookie = signIn("user-jordan");
+
+    const edited = await request(app)
+      .patch("/api/events/event-1")
+      .set("Cookie", cookie)
+      .send({ title: "Changed by someone else" });
+    expect(edited.status).to.equal(403);
+    expect(db.events[0].title).to.equal("Tennis Meetup");
+
+    const cancelled = await request(app)
+      .delete("/api/events/event-1")
+      .set("Cookie", cookie);
+    expect(cancelled.status).to.equal(403);
+    expect(db.events[0].status).to.equal("active");
+
+    const rsvp = await request(app).post("/api/events/event-1/rsvp");
+    expect(rsvp.status).to.equal(401);
+    expect(db.events[0].attendeeIds).to.deep.equal([]);
+
+    const bio = await request(app)
+      .patch("/api/users/user-alex")
+      .set("Cookie", cookie)
+      .send({ bio: "Changed by someone else." });
+    expect(bio.status).to.equal(403);
+    expect(documents.get("user-alex").bio).to.equal("");
+  });
+
+  it("leaving an event only removes the signed in user", async function () {
+    const event = {
+      ...seeds.events[0],
+      organizerId: "user-sam",
+      attendeeIds: ["user-alex", "user-jordan"],
+    };
+    db.setEvents([event, ...seeds.events.slice(1)]);
+
+    const res = await request(app)
+      .delete("/api/events/event-1/rsvp")
+      .set("Cookie", signIn("user-jordan"))
+      .send({ userId: "user-alex" });
+
+    expect(res.status).to.equal(200);
+    expect(res.body.attendeeIds).to.deep.equal(["user-alex"]);
+    expect(db.events[0].attendeeIds).to.deep.equal(["user-alex"]);
+  });
+
+  it("another user sees only the public profile, with events and connections present", async function () {
+    ConnectionRequest.find = async () => [
+      new ConnectionRequest({
+        senderId: "user-alex",
+        recipientId: "user-jordan",
+        status: "accepted",
+      }),
+    ];
+
+    const res = await request(app)
+      .get("/api/users/user-alex")
+      .set("Cookie", signIn("user-jordan"));
+
+    expect(res.status).to.equal(200);
+    expect(res.body.name).to.equal("Alex Morgan");
+    expect(res.body.username).to.equal("alexmorgan");
+    expect(res.body.stats.connections).to.equal(1);
+    expect(res.body.stats.hosted).to.equal(1);
+    expect(res.body.stats.attended).to.equal(0);
     expect(res.body).to.not.have.property("email");
     expect(res.body).to.not.have.property("credentials");
     expect(res.body).to.not.have.property("password");

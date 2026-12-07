@@ -129,6 +129,25 @@ interests, events, My Events, connection requests, and
 connections. The audit found no route that trusts a supplied
 identity field or exposes credentials in a response.
 
+A follow up pass added the remaining coverage in the same
+file. A token with a wrong signature is rejected even when
+its session record exists, so the rejection proves the
+signature check. A revoked session is rejected on every
+protected route. Rejected edits, cancellations, and RSVPs
+leave the stored event and profile records unchanged.
+Leaving an event removes only the signed in user, even when
+the request body names another user. A profile read by a
+different signed in user returns only the public fields,
+checked with event and connection records present.
+
+Related coverage already exists in other files.
+`test/session-lifecycle.test.js`, `test/session-token.test.js`,
+and `test/auth.test.js` cover session creation, expiry, and
+revocation at the sign in routes. `test/participation.test.js`
+and `test/rsvpMongo.test.js` cover RSVP and leave behavior.
+`test/profiles.test.js` and `test/profileMongo.test.js` cover
+profile responses and their fields.
+
 ### Connection Request Model (#182)
 
 The ConnectionRequest model stores pending requests, accepted connections, and inactive relationship history.
