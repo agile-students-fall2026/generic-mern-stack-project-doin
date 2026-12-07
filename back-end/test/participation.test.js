@@ -97,14 +97,28 @@ describe("[Maurice] MongoDB My Events API", () => {
       expect(response.body).to.deep.equal([]);
     });
 
-    it("does not include hosted events in joined results", async () => {
-      const response = await getEvents(
-        alex,
-        "joined"
-      );
+    it("does not include hosted events in joined results even with legacy organizer attendance", async () => {
+      getEvent().attendeeIds = [alex, jordan];
 
-      expect(response.status).to.equal(200);
-      expect(response.body).to.deep.equal([]);
+      const joined = await getEvents(alex, "joined");
+
+      expect(joined.status).to.equal(200);
+      expect(joined.body).to.deep.equal([]);
+
+      const hosting = await getEvents(alex, "hosting");
+
+      expect(hosting.status).to.equal(200);
+
+      expect(hosting.body).to.have.lengthOf(1);
+
+      expect(hosting.body[0].id)
+        .to.equal("event-test");
+
+      expect(hosting.body[0].organizerId)
+        .to.equal(alex);
+
+      expect(hosting.body[0].attendeeIds)
+        .to.deep.equal([jordan]);
     });
 
     it("does not include joined events in hosting results", async () => {
