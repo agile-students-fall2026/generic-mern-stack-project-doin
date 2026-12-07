@@ -1,12 +1,19 @@
+import { mockEventAuthentication } from "./helpers/eventAuth.js";
 
 import { expect } from "chai";
-import request from "supertest";
-import app from "../src/app.js";
+import { app, request } from "./helpers/http.js";
 import { resetStore, store } from "../src/data/store.js";
 
 describe("[Elize] Event Creation API #105", () => {
+  let auth;
+
   beforeEach(() => {
     resetStore();
+    auth = mockEventAuthentication(app);
+  });
+
+  afterEach(() => {
+    auth.restore();
   });
 
   const validEvent = {
@@ -23,7 +30,7 @@ describe("[Elize] Event Creation API #105", () => {
   const createEvent = (data, userId = "user-alex") =>
     request(app)
       .post("/api/events")
-      .set("Mock-User-Id", userId)
+      .set("Cookie", auth.cookie(userId))
       .send(data);
 
   it("creates an event and returns 201", async () => {
@@ -57,7 +64,7 @@ describe("[Elize] Event Creation API #105", () => {
     expect(savedEvent).to.deep.equal(response.body);
   });
 
-  it("requires a mock user identity", async () => {
+  it("requires a verified JWT session", async () => {
     const response = await request(app)
       .post("/api/events")
       .send(validEvent);

@@ -21,17 +21,17 @@ const interestAliases = new Map([
   ["arts", "art"],
   ["gaming", "games"],
 ]);
+const interestsByName = new Map(interestCatalog.map((name) => [name.toLowerCase(), name]));
 
 export function normalizeInterests(interests) {
   if (!Array.isArray(interests)) return null;
 
-  const catalog = new Map(interestCatalog.map((name) => [name.toLowerCase(), name]));
   const normalized = new Set();
   for (const value of interests) {
     if (typeof value !== "string") return null;
 
     const key = value.trim().toLowerCase();
-    const interest = catalog.get(interestAliases.get(key) ?? key);
+    const interest = interestsByName.get(interestAliases.get(key) ?? key);
     if (!interest) return null;
     normalized.add(interest);
   }

@@ -1,6 +1,6 @@
 import { expect } from 'chai'
-import request from 'supertest'
-import app from '../src/app.js'
+import { app, request } from './helpers/http.js'
+import { mockOnboardingDatabase } from './helpers/onboardingDb.js'
 import { resetStore } from '../src/data/store.js'
 
 // Tests for the profile and people discovery endpoints from #98, #99,
@@ -11,15 +11,6 @@ describe('[Alp] Profile and People Discovery API', () => {
   beforeEach(() => {
     resetStore()
   })
-
-  // Registers a new user through the auth endpoint from #93 and returns
-  // the public record. New users start with no profile set up.
-  async function registerUser() {
-    const response = await request(app)
-      .post('/api/auth/register')
-      .send({ name: 'New Person', email: 'new@example.com', password: 'Passw0rd!' })
-    return response.body
-  }
 
   describe('GET /api/users/:userId', () => {
     it('returns an existing profile', async () => {
@@ -49,64 +40,149 @@ describe('[Alp] Profile and People Discovery API', () => {
   })
 
   describe('POST /api/profiles', () => {
-    it('sets up the profile of the signed in user', async () => {
-      const user = await registerUser()
+    const credentials = { email: 'profile-setup@example.test', password: 'Password1!' }
+    let db
+    let client
+    let user
 
-      const response = await request(app)
-        .post('/api/profiles')
-        .set('Mock-User-Id', user.id)
-        .send({ username: 'newperson', bio: 'Hello there', location: 'New York, NY', interests: ['Coffee', 'Study'] })
+    async function register(agent, email) {
+      const response = await agent.post('/api/auth/register')
+        .send({ name: 'New Person', email, password: credentials.password }).expect(201)
+      return response.body
+    }
 
-      expect(response.status).to.equal(200)
-      expect(response.body.username).to.equal('newperson')
-      expect(response.body.bio).to.equal('Hello there')
-      expect(response.body.interests).to.deep.equal(['Coffee', 'Study'])
-      expect(response.body.profileComplete).to.equal(true)
+    beforeEach(async () => {
+      db = mockOnboardingDatabase()
+      client = request(app)
+      user = await register(client, credentials.email)
     })
 
-    it('returns 401 when no user is signed in', async () => {
-      const response = await request(app)
-        .post('/api/profiles')
-        .send({ username: 'newperson' })
+    afterEach(() => db.restore())
 
-      expect(response.status).to.equal(401)
-      expect(response.body.error.code).to.equal('INVALID_MOCK_IDENTITY')
+    it('sets up the profile of the signed in user', async () => {
+      const response = await client.post('/api/profiles')
+        .send({ username: 'newperson', bio: 'Hello there', location: 'New York, NY', interests: ['Coffee', 'Study'] })
+        .expect(200)
+
+      expect(response.body).to.deep.equal({
+        ...user,
+        username: 'newperson',
+        bio: 'Hello there',
+        location: 'New York, NY',
+        interests: ['Coffee', 'Study'],
+        profileComplete: true,
+      })
+      expect(db.users.get(user.id).profileComplete).to.equal(true)
+    })
+
+    it('preserves selected interests through registration, setup, and session restoration', async () => {
+      await client.post(`/api/users/${user.id}/interests`).send({ interests: [' Art ', 'Gaming', 'Art'] }).expect(200)
+
+      const setup = await client.post('/api/profiles')
+        .send({ username: ' newperson ', bio: ' Hello there ' }).expect(200)
+      const me = await client.get('/api/users/me').expect(200)
+      const login = await request(app).post('/api/auth/login').send(credentials).expect(200)
+
+      expect(login.body).to.deep.equal(me.body)
+      expect(me.body).to.deep.equal(setup.body).and.deep.equal({
+        ...user,
+        username: 'newperson',
+        bio: 'Hello there',
+        interests: ['Art', 'Games'],
+        profileComplete: true,
+      })
+    })
+
+    it('omits interests from the setup write when the stored record has no interests field', async () => {
+      delete db.users.get(user.id).interests
+
+      await client.post('/api/profiles').send({ username: 'newperson' }).expect(200)
+
+      const [, update] = db.updateUser.mock.calls[0].arguments
+      expect(update.$set).not.to.have.property('interests')
+    })
+
+    it('uses the verified account and ignores fields outside the profile allowlist', async () => {
+      const other = await register(request(app), 'other-profile-setup@example.test')
+      const otherBefore = structuredClone(db.users.get(other.id))
+      const ownBefore = structuredClone(db.users.get(user.id))
+
+      const response = await client.post('/api/profiles').set('Mock-User-Id', other.id).send({
+        username: 'newperson',
+        id: other.id,
+        userId: other.id,
+        email: 'unrelated@example.test',
+        credentials: { salt: 'spoofed', hash: 'spoofed' },
+        profileComplete: false,
+      }).expect(200)
+
+      expect(response.body).to.deep.equal({ ...user, username: 'newperson', profileComplete: true })
+      expect(db.users.get(other.id)).to.deep.equal(otherBefore)
+      expect(db.users.get(user.id)).to.include({ email: ownBefore.email })
+      expect(db.users.get(user.id).credentials).to.deep.equal(ownBefore.credentials)
+    })
+
+    it('returns 401 without a session even with a valid legacy mock identity', async () => {
+      const response = await request(app).post('/api/profiles')
+        .set('Mock-User-Id', 'user-alex').send({ username: 'newperson' }).expect(401)
+
+      expect(response.body.error.code).to.equal('AUTH_REQUIRED')
+      expect(db.updateUser.mock.callCount()).to.equal(0)
     })
 
     it('returns 400 when the username is missing', async () => {
-      const user = await registerUser()
+      const response = await client.post('/api/profiles').send({ bio: 'Hello there' }).expect(400)
 
-      const response = await request(app)
-        .post('/api/profiles')
-        .set('Mock-User-Id', user.id)
-        .send({ bio: 'Hello there' })
-
-      expect(response.status).to.equal(400)
       expect(response.body.error.code).to.equal('VALIDATION_ERROR')
+      expect(db.updateUser.mock.callCount()).to.equal(0)
+      expect(db.users.get(user.id).profileComplete).to.equal(false)
     })
 
     it('returns 400 for an interest that is not on the shared list', async () => {
-      const user = await registerUser()
+      const response = await client.post('/api/profiles')
+        .send({ username: 'newperson', interests: ['Skydiving'] }).expect(400)
 
-      const response = await request(app)
-        .post('/api/profiles')
-        .set('Mock-User-Id', user.id)
-        .send({ username: 'newperson', interests: ['Skydiving'] })
-
-      expect(response.status).to.equal(400)
       expect(response.body.error.code).to.equal('VALIDATION_ERROR')
+      expect(db.updateUser.mock.callCount()).to.equal(0)
+      expect(db.users.get(user.id).profileComplete).to.equal(false)
     })
 
-    it('returns 409 when the username is already taken', async () => {
-      const user = await registerUser()
+    it('returns 409 when the username is already taken with different letter case', async () => {
+      db.users.set('user-alex', { _id: 'user-alex', username: 'alexmorgan' })
+      const response = await client.post('/api/profiles').send({ username: 'AlexMorgan' }).expect(409)
 
-      const response = await request(app)
-        .post('/api/profiles')
-        .set('Mock-User-Id', user.id)
-        .send({ username: 'alexmorgan' })
-
-      expect(response.status).to.equal(409)
       expect(response.body.error.code).to.equal('DUPLICATE_USERNAME')
+      expect(db.updateUser.mock.callCount()).to.equal(0)
+      expect(db.users.get(user.id).profileComplete).to.equal(false)
+    })
+
+    it('returns the username conflict response when the database rejects the write after the lookup', async () => {
+      const before = structuredClone(db.users.get(user.id))
+      db.updateUser.mock.mockImplementationOnce(async () => {
+        throw Object.assign(new Error('duplicate username'), { code: 11000, keyPattern: { username: 1 } })
+      })
+
+      const response = await client.post('/api/profiles')
+        .send({ username: 'newperson', bio: 'Please save' }).expect(409)
+
+      expect(response.body).to.deep.equal({
+        error: { code: 'DUPLICATE_USERNAME', message: 'That username is already taken.' },
+      })
+      expect(db.users.get(user.id)).to.deep.equal(before)
+    })
+
+    it('returns a sanitized server error for a duplicate-key error unrelated to usernames', async () => {
+      const before = structuredClone(db.users.get(user.id))
+      db.updateUser.mock.mockImplementationOnce(async () => {
+        throw Object.assign(new Error('private database diagnostic'), { code: 11000, keyPattern: { email: 1 } })
+      })
+
+      const response = await client.post('/api/profiles').send({ username: 'newperson' }).expect(500)
+
+      expect(response.body).to.deep.equal({
+        error: { code: 'INTERNAL_SERVER_ERROR', message: 'An unexpected server error occurred.' },
+      })
+      expect(db.users.get(user.id)).to.deep.equal(before)
     })
   })
 
