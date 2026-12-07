@@ -1,14 +1,15 @@
 const assert = require("node:assert/strict");
-const { once } = require("node:events");
 const { mkdir, writeFile } = require("node:fs/promises");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { startLegacyBrowserServer } = require("./legacy-browser-server.cjs");
 
 const repo = path.resolve(process.env.DOIN_REPO_DIR ?? path.join(__dirname, "../.."));
 const clientDirectory = process.env.DOIN_CLIENT_DIR ?? path.join(repo, "front-end/dist");
 const output = process.env.DOIN_BROWSER_OUTPUT_DIR ?? "/tmp/doin-timezones-organizers-and-people-browser";
 const schedule = { date: "2026-12-08", startTime: "09:15", endTime: "10:45" };
 let origin;
+let signInAs;
 
 const role = (page, type, name) => page.getByRole(type, { name, exact: true });
 const button = (page, name) => role(page, "button", name);
@@ -22,7 +23,7 @@ const activeNav = (page) => page.locator(".navbar [aria-current=page]");
 
 async function api(request, method, url, status, userId, data) {
   const response = await request.fetch(origin + "/api" + url, {
-    method, data, headers: userId ? { "Mock-User-Id": userId } : undefined,
+    method, data, headers: { Origin: origin, ...(userId && { "Mock-User-Id": userId }) },
   });
   assert.equal(response.status(), status, await response.text());
   return status === 204 ? null : response.json();
@@ -52,20 +53,20 @@ async function setUpPage(browser, errors, userId, timezoneId, zoneOverride) {
   const context = await browser.newContext({
     viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, locale: "en-US", timezoneId,
   });
+  await signInAs(context, userId);
   await context.route("https://picsum.photos/**", (route) => route.abort());
   const page = await context.newPage();
   page.setDefaultTimeout(6500);
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.addInitScript(({ appOrigin, userId, zoneOverride }) => {
+  await page.addInitScript(({ appOrigin, zoneOverride }) => {
     if (location.origin !== appOrigin) return;
-    sessionStorage.setItem("doin.currentUserId", userId);
     if (zoneOverride) {
       const resolve = Intl.DateTimeFormat.prototype.resolvedOptions;
       Intl.DateTimeFormat.prototype.resolvedOptions = function () {
         return { ...resolve.call(this), timeZone: zoneOverride };
       };
     }
-  }, { appOrigin: origin, userId, zoneOverride });
+  }, { appOrigin: origin, zoneOverride });
   return page;
 }
 
@@ -92,16 +93,16 @@ function foreground(page) {
 async function main() {
   await mkdir(output, { recursive: true });
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
-  const { createApp } = await import(pathToFileURL(path.join(repo, "back-end/src/app.js")));
   const { store } = await import(pathToFileURL(path.join(repo, "back-end/src/data/store.js")));
-  const server = createApp({ clientDirectory }).listen(0, "127.0.0.1");
+  const testServer = await startLegacyBrowserServer(repo, clientDirectory);
+  const { server } = testServer;
+  origin = testServer.origin;
+  signInAs = testServer.signInAs;
   const errors = [];
   const scenarios = [];
   const screenshots = [];
   let browser;
   try {
-    await once(server, "listening");
-    origin = `http://127.0.0.1:${server.address().port}`;
     browser = await chromium.launch();
     const owner = await setUpPage(browser, errors, "user-alex", "Asia/Kathmandu");
     const peer = await setUpPage(browser, errors, "user-taylor", "America/New_York");

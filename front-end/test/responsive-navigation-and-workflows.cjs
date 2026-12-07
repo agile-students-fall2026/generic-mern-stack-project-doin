@@ -1,8 +1,7 @@
 const assert = require("node:assert/strict");
-const { once } = require("node:events");
 const { mkdir, writeFile } = require("node:fs/promises");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
+const { startLegacyBrowserServer } = require("./legacy-browser-server.cjs");
 
 const repo = path.resolve(process.env.DOIN_REPO_DIR ?? path.join(__dirname, "../.."));
 const clientDirectory = process.env.DOIN_CLIENT_DIR ?? path.join(repo, "front-end/dist");
@@ -23,7 +22,7 @@ const userLink = (page, name) => link(page, `View ${name}'s profile`);
 
 async function api(request, method, route, status, id, data) {
   const response = await request.fetch(origin + "/api" + route, {
-    method, data, headers: id ? { "Mock-User-Id": id } : undefined,
+    method, data, headers: { Origin: origin, ...(id && { "Mock-User-Id": id }) },
   });
   assert.equal(response.status(), status, await response.text());
   return status !== 204 && response.json();
@@ -79,7 +78,7 @@ async function fixtures(request) {
   const register = async (name, username, profile) => {
     const user = await api(request, "POST", "/auth/register", 201, null,
       { name, email: username + "@example.test", password: "DoinTest!234" });
-    await api(request, "POST", "/profiles", 200, user.id, { username, ...profile });
+    await api(request, "POST", "/profiles", 200, null, { username, ...profile });
     return user.id;
   };
   const taylor = await register(longName, "taylormariebrooksrivera", {
@@ -118,16 +117,15 @@ async function fixtures(request) {
 async function main() {
   await mkdir(output, { recursive: true });
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
-  const { createApp } = await import(pathToFileURL(path.join(repo, "back-end/src/app.js")));
-  const server = createApp({ clientDirectory }).listen(0, "127.0.0.1");
+  const testServer = await startLegacyBrowserServer(repo, clientDirectory);
+  const { server, signInAs } = testServer;
+  origin = testServer.origin;
   const errors = [];
   const scenarios = [];
   const screenshots = [];
   const phoneLayouts = [];
   let browser;
   try {
-    await once(server, "listening");
-    origin = `http://127.0.0.1:${server.address().port}`;
     browser = await chromium.launch();
     const context = await browser.newContext({
       viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true,
@@ -135,16 +133,10 @@ async function main() {
     });
     await context.route("https://picsum.photos/**", (route) => route.abort());
     context.on("page", (page) => page.on("pageerror", (error) => errors.push(error.message)));
-    await context.addInitScript((appOrigin) => {
-      if (location.origin !== appOrigin) return;
-      if (!sessionStorage.getItem("doin.test.responsive-session-initialized")) {
-        sessionStorage.setItem("doin.currentUserId", "user-alex");
-        sessionStorage.setItem("doin.test.responsive-session-initialized", "true");
-      }
-    }, origin);
     const page = await context.newPage();
     page.setDefaultTimeout(6500);
     const { print, long } = await fixtures(context.request);
+    await signInAs(context, "user-alex");
 
     async function check(name, work) {
       await work();
@@ -413,11 +405,16 @@ async function main() {
         await visit(page, "/discover/user-sam", "Sam Rivera");
         await button(page, "Send connection request").waitFor();
         await screenshot("profile-unconnected");
-        const empty = await context.newPage();
+        const emptyContext = await browser.newContext({
+          viewport: { width, height: 852 }, isMobile: true, hasTouch: true,
+          locale: "en-US", timezoneId: "America/New_York",
+        });
         try {
-          await empty.setViewportSize({ width, height: 852 });
-          await visit(empty, "/discover", "Discover People");
-          await empty.evaluate(() => sessionStorage.setItem("doin.currentUserId", "user-taylor"));
+          await emptyContext.route("https://picsum.photos/**", (route) => route.abort());
+          await signInAs(emptyContext, "user-taylor");
+          const empty = await emptyContext.newPage();
+          empty.setDefaultTimeout(6500);
+          empty.on("pageerror", (error) => errors.push(error.message));
           await visit(empty, "/my-events?tab=joined", "My Events");
           await empty.getByText("You haven't joined any events yet.").waitFor();
           await capture(empty, "joined-empty", screenshots);
@@ -427,7 +424,7 @@ async function main() {
           await empty.getByText("No accepted connections yet.").waitFor();
           await capture(empty, "connections-empty", screenshots);
         } finally {
-          await empty.close();
+          await emptyContext.close();
         }
       });
     }
@@ -452,14 +449,14 @@ async function main() {
       await expectNav(page, "People");
     });
 
-    await check("real logout clears this tab's identity and blocks protected Back", async () => {
+    await check("server logout clears the session cookie and blocks protected Back", async () => {
       await link(page.locator(".navbar"), "Profile").click();
       await heading(page, "My Profile").waitFor();
       await button(page, "Log Out").click();
       await heading(page, "Meet people. Do things together.").waitFor();
-      assert.equal(await page.evaluate(() => sessionStorage.getItem("doin.currentUserId")), null);
+      assert(!(await context.cookies()).some(({ name }) => name === "doin_session"));
       await page.goBack();
-      await heading(page, "Meet people. Do things together.").waitFor();
+      await page.waitForURL((url) => ["/", "/login"].includes(url.pathname));
       assert.equal(await page.locator(".navbar").count(), 0);
     });
 
