@@ -1,157 +1,36 @@
-
 # Doin Back-End Testing Guide
 
-## Overview
+## Running tests
 
-We use Mocha, Chai, Supertest, and c8 to test our Express.js back end.
+Install the frontend and backend dependencies before running these commands from the repository root. [Project setup](../README.md#run-locally)
 
-- Mocha: Runs automated tests.
-- Chai: Checks expected results.
-- Supertest: Tests Express API endpoints.
-- c8: Measures code coverage.
+| Check | Command |
+| --- | --- |
+| Backend unit and isolated API tests | `npm --prefix back-end test` |
+| Backend unit coverage | `npm --prefix back-end run test:coverage` |
+| Atlas integration tests | `npm --prefix back-end run test:integration` |
+| Atlas integration coverage | `npm --prefix back-end run test:integration:coverage` |
+| Frontend unit tests | `node --test front-end/test/api-session.test.js front-end/test/event-format.test.js` |
+| Frontend lint | `npm --prefix front-end run lint` |
+| Frontend production build | `npm --prefix front-end run build` |
 
-## Running Tests
+Backend tests use Mocha, Chai, and Supertest. Unit tests in `test/*.test.js` run with isolated fixtures and need no Atlas connection. Integration tests in `test/integration/` exercise real Mongoose models and require an isolated Atlas database. Mocha treats zero matching tests as a failure. c8 writes coverage reports under `back-end/coverage/`. [Private Atlas test configuration](#atlas-integration-tests)
 
-Navigate to the back-end directory:
+Backend tests use ES module imports and keep shared test helpers in `test/helpers/`. Use Supertest with `createApp({ config })` or the existing test app helper. Supply an allowed `Origin` for unsafe requests and a JWT session cookie for protected routes. Assert HTTP status, response fields, and the stored result of a write or rejection as appropriate. Keep contributor ownership markers in the Mocha suite titles.
 
-```bash
-cd back-end
-npm install
-```
+## Fixtures
 
-Run unit and isolated API tests:
+MongoDB stores application data through the Mongoose models. The legacy mutable store at `src/data/store.js` is exclusively a test fixture. Tests that mutate that store call `resetStore()` to isolate test cases. Express routes and the migrated browser workflow harnesses have no dependency on the legacy in-memory store.
 
-```bash
-npm test
-```
+`src/data/seeds.js` contains canonical seed templates. `src/data/databaseFixtures.js` creates independent copies shaped for MongoDB while preserving string IDs. These templates support both development seeding and isolated Atlas fixtures.
 
-Run tests with code coverage:
+## Authorization audit (#190)
 
-```bash
-npm run test:coverage
-```
+The backend authorization audit passed **18 tests** covering **19 protected method and path combinations**. It covers missing, malformed, expired, incorrectly signed, and revoked sessions, including an incorrect signature with a matching session record. It verifies that the legacy `Mock-User-Id` header and client-supplied actor IDs cannot bypass authentication or ownership checks. Cross-account access, rejected writes, and public profile statistics and field privacy are checked alongside valid-session access. [Backend authorization suite](test/jwt-authorization.test.js)
 
-Coverage reports are generated in the `coverage/` directory.
+The standalone browser harness verifies frontend session restoration, HTTP-only cookies, absence of tokens in browser storage, handling of expired, revoked, and invalid sessions, delayed 401 responses, and uncertain login and logout outcomes. The Express restart check verified salted password hashes and confirmed that registration and login responses omitted private account fields. The final sensitive-data check found no configured database URI or JWT signing secret in the three built frontend files or the two Atlas verification logs inspected. [Standalone JWT Chromium harness](#standalone-jwt-chromium-harness) · [Issue #190](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/190)
 
-## Test File Organization
-
-All tests belong in the `test/` directory.
-
-Name test files based on their features:
-
-- `test/*.test.js` — Unit tests.
-- `test/integration/*.test.js` — Database-backed integration tests.
-- `test/helpers/` — Shared testing utilities.
-
-- health.test.js
-- auth.test.js
-- profiles.test.js
-- events.test.js
-- participation.test.js
-- connections.test.js
-- event-and-relationship-contracts.test.js
-
-## Writing Tests
-
-Use ES module imports.
-
-Example:
-
-```javascript
-import { expect } from 'chai'
-import request from 'supertest'
-import app from '../src/app.js'
-
-describe('GET /api/health', () => {
-  it('returns status ok', async () => {
-    const response = await request(app).get('/api/health')
-
-    expect(response.status).to.equal(200)
-    expect(response.body).to.deep.equal({ status: 'ok' })
-  })
-})
-```
-
-Use describe() to group tests and it() to define individual test cases.
-
-Test both successful requests and error responses.
-
-## Mock Data
-
-Application data lives in MongoDB through the Mongoose models.
-No route or model reads an in memory store anymore (#188), and
-profile statistics count the persisted connection and event
-records. Migrated Sprint 3 integration tests use MongoDB through
-the shared database testing helpers.
-
-Some legacy tests and the browser regression harness still use
-the seed fixtures in `src/data/store.js` as test data. Tests
-that modify or depend on that data should reset it before
-each test:
-
-```javascript
-import { resetStore } from '../src/data/store.js'
-
-beforeEach(() => {
-  resetStore()
-})
-```
-
-This prevents tests from affecting one another.
-
-Do not create separate shared stores for different features.
-
-## API Testing
-
-Use Supertest to make requests directly to Express. Send a trusted
-`Origin` configured through `createApp({ config })` for unsafe requests.
-
-For migrated routes such as `GET /api/users/me`, send the JWT session
-cookie. Legacy Sprint 2 feature tests still use `Mock-User-Id` on
-routes awaiting migration.
-
-New Sprint 3 database-backed tests use JWT authentication cookies
-and persistent session records.
-
-The focused #167 tests use test-only signing keys and mock database
-operations. Atlas transaction checks require an isolated test database.
-
-Check HTTP status codes and JSON responses.
-
-### Authorization audit (#190)
-
-`test/jwt-authorization.test.js` checks every protected route
-against the session rules: no cookie, a malformed token, an
-expired token, a token signed with another secret, and the
-legacy `Mock-User-Id` header are all rejected with 401, and a
-second signed in user gets 403 on the first user's profile,
-interests, events, My Events, connection requests, and
-connections. The audit found no route that trusts a supplied
-identity field or exposes credentials in a response.
-
-A follow up pass added the remaining coverage in the same
-file. A token with a wrong signature is rejected even when
-its session record exists, so the rejection proves the
-signature check. A revoked session is rejected on every
-protected route. Rejected edits, cancellations, and RSVPs
-leave the stored event and profile records unchanged, and
-the event stub counts its update calls so the tests also
-prove no write was attempted. Leaving an event removes
-only the signed in user, even when the request body names
-another user. A profile read by a different signed in user
-returns exactly the public fields and the exact profile
-statistics, checked with hosted, attended, and connection
-records present.
-
-Related coverage already exists in other files.
-`test/session-lifecycle.test.js`, `test/session-token.test.js`,
-and `test/auth.test.js` cover session creation, expiry, and
-revocation at the sign in routes. `test/participation.test.js`
-and `test/rsvpMongo.test.js` cover RSVP and leave behavior.
-`test/profiles.test.js` and `test/profileMongo.test.js` cover
-profile responses and their fields.
-
-### Connection Request Model (#182)
+## Connection Request Model (#182)
 
 The ConnectionRequest model stores pending requests, accepted connections, and inactive relationship history.
 
@@ -163,21 +42,17 @@ The ConnectionRequest model stores pending requests, accepted connections, and i
 - Public serialization excludes internal database fields.
 - Relationship transitions are defined in shared/connectionFields.js and must be enforced through atomic conditional updates in the connection routes.
 
-Run the model and transition tests:
+Run the model and transition suites together from `back-end/`.
 
 ```bash
 npm test -- --grep '\[Maurice\] Connection (Request Model|Status Transitions)'
 ```
 
-These tests require no running database. Live persistence, index enforcement, and concurrent request verification remain pending isolated MongoDB Atlas access.
+These unit tests require no database connection. The Atlas connection suite verifies persistence, index enforcement, and concurrent requests.
+
 ## Participation and Connection Validation (#186)
 
-Shared validation and authorization helpers are located in:
-
-- src/shared/participationValidation.js
-- src/middleware/participationAuthorization.js
-
-These helpers validate string identifiers, My Events filters, connection request statuses, resource ownership, relationship permissions, and event participation restrictions.
+The shared helpers validate string identifiers, My Events filters, connection request statuses, resource ownership, relationship permissions, and event participation restrictions. [Participation validation](src/shared/participationValidation.js) · [Participation authorization](src/middleware/participationAuthorization.js)
 
 Validation and authorization helpers return null when an operation is permitted or a structured error containing status, code, and message when rejected.
 
@@ -185,13 +60,13 @@ Protected MongoDB routes must use requireAuth and derive the acting user's ident
 
 Relationship status transitions and capacity restrictions must also be enforced through atomic database operations.
 
-Run the focused tests:
+Run the focused suites from `back-end/`.
 
 ```bash
 npm test -- --grep '\[Maurice\] Participation and Connection'
 ```
 
-These unit tests do not require a running MongoDB instance. Route-level JWT authorization and database concurrency verification are completed through the corresponding API implementation and integration testing tasks.
+These unit tests require no database connection. The authorization audit and Atlas suites exercise the API routes and concurrent writes.
 
 ## MongoDB RSVP and Leave API (#183)
 
@@ -201,7 +76,7 @@ The API uses atomic conditional updates with $addToSet and $pull to prevent dupl
 
 The focused tests use test/helpers/participationDb.js to mock database operations while exercising the real Express routes and authentication middleware.
 
-Run the RSVP and leave tests:
+Run the RSVP and leave tests from `back-end/`.
 
 ```bash
 npm test -- --grep '\[Maurice\] MongoDB RSVP API'
@@ -209,7 +84,7 @@ npm test -- --grep '\[Maurice\] MongoDB RSVP API'
 
 Tests cover successful participation, cancelled events, capacity restrictions, host restrictions, authentication, serialization, and simulated concurrent attendance updates.
 
-Live database concurrency and persistence verification remain part of isolated database integration testing through #164 and #187.
+The Atlas RSVP and participation persistence suites cover live concurrency and persistence.
 
 ## MongoDB My Events API (#184)
 
@@ -219,13 +94,13 @@ The endpoint supports joined, hosting, and unfiltered results while enforcing pr
 
 The API tests reuse test/helpers/participationDb.js to exercise authentication, database query construction, event serialization, and participation consistency.
 
-Run the focused tests:
+Run the focused suites from `back-end/`.
 
 ```bash
 npm test -- --grep '\[Maurice\] MongoDB My Events API'
 ```
 
-Run all MongoDB participation tests:
+Run both participation unit suites with a single filter.
 
 ```bash
 npm test -- --grep '\[Maurice\] MongoDB (RSVP|My Events) API'
@@ -233,14 +108,15 @@ npm test -- --grep '\[Maurice\] MongoDB (RSVP|My Events) API'
 
 Tests cover event filters, ownership restrictions, invalid identifiers, authentication, cancelled events, empty results, and consistency following RSVP and leave operations.
 
-Live database persistence, event management integration, and frontend compatibility remain part of final integration testing.
+The Atlas My Events suite and the browser workflows verify persisted event lists and cross-feature updates.
+
 ## MongoDB Connections API (#185)
 
 The Connections API uses the shared ConnectionRequest and User models with JWT-based authentication.
 
 The focused API tests use test/helpers/connectionsDb.js to mock database operations while exercising real JWT verification, authorization middleware, schema validation, and Express routes.
 
-Run the Connections API tests:
+Run the Connections API tests from `back-end/`.
 
 ```bash
 npm test -- --grep '\[Maurice\] Connections API'
@@ -248,22 +124,23 @@ npm test -- --grep '\[Maurice\] Connections API'
 
 Tests cover request creation, incoming and outgoing requests, status transitions, accepted connections, disconnection, authorization, duplicate-key handling, and simulated concurrent operations.
 
-Actual MongoDB persistence, unique index enforcement, and concurrent database updates require isolated database integration testing through #164 and #187.
+The Atlas connection suite covers persisted relationships, the unique active-relationship index, and concurrent updates.
 
 ## Code Coverage
 
 We use c8 to measure back-end code coverage.
 
-Run all tests with coverage:
+Run backend unit tests with coverage from `back-end/`.
 
 ```bash
 npm run test:coverage
 ```
+
 ### Individual Developer Coverage
 
 Each developer must write their own tests contributing at least 10% back-end code coverage.
 
-To identify test ownership, include your name in the Mocha describe() block:
+Include your name in the Mocha `describe()` block to identify test ownership.
 
 ```javascript
 describe('[Maurice] Connections API', () => {
@@ -271,13 +148,13 @@ describe('[Maurice] Connections API', () => {
 })
 ```
 
-To run only your own tests:
+Filter tests by your ownership marker.
 
 ```bash
 npm test -- --grep '\[Maurice\]'
 ```
 
-To generate coverage using only your tests:
+Use the same marker to generate individual coverage.
 
 ```bash
 npm run test:coverage:individual -- --grep '\[Maurice\]'
@@ -296,470 +173,121 @@ coverage commands use the same Mocha configuration and accept the same filters.
 
 ## Browser integration
 
-The account and cross-feature harness runs a production build against an isolated Express server on
-an ephemeral loopback port. It exercises independent sessions, cross-user
-relationships and events, profile uploads, catalog recovery, guarded routes,
-and long content at mobile and desktop widths.
+The eight migrated workflow harnesses use Playwright with Chromium and a production frontend build. Their shared server binds the real Express app to an ephemeral loopback port and creates real JWT sessions. It verifies that the Atlas credentials are restricted to the configured test database before creating uniquely named collections. Each run seeds its own fixtures, drops only its own collections during cleanup, and verifies removal before disconnecting. [Browser fixture server](../front-end/test/browser-server.cjs) · [Atlas integration cleanup](#atlas-integration-tests)
 
-Build the frontend and run the harness from the repository root:
+Build from the repository root. Use an existing Playwright installation with Chromium. Set `PLAYWRIGHT_MODULE` to its absolute package path if Node cannot resolve it. Set `PLAYWRIGHT_BROWSERS_PATH` if Chromium is in a separate browser cache. Use `DOIN_CLIENT_DIR` for an alternate build directory or `DOIN_BROWSER_OUTPUT_DIR` to direct generated screenshots and JSON outside the checkout.
 
 ```bash
 npm --prefix front-end run build
-node front-end/test/account-and-cross-feature-workflows.cjs
+export PLAYWRIGHT_MODULE=/path/to/node_modules/playwright
 ```
 
-The harness requires an existing Playwright installation with Chromium. Playwright
-is optional and is outside the project dependencies. Use the installed module by
-setting `PLAYWRIGHT_MODULE` to its absolute package path, and set
-`PLAYWRIGHT_BROWSERS_PATH` if your installation uses a separate browser cache:
+To run the eight migrated suites from the repository root, prepare `back-end/.env.test` as shown below. The browser server uses `TEST_MONGODB_URI` and generates its own temporary signing key and loopback origin.
 
 ```bash
-PLAYWRIGHT_MODULE=/path/to/node_modules/playwright \
-PLAYWRIGHT_BROWSERS_PATH=/path/to/playwright-browsers \
-node front-end/test/account-and-cross-feature-workflows.cjs
+(
+  set -e
+  for suite in account-and-cross-feature-workflows event-and-connection-workflows \
+    event-details event-discovery event-forms-connections responsive-navigation-and-workflows \
+    shared-ui timezones-organizers-and-people-discovery
+  do
+    NODE_ENV=test node --env-file=back-end/.env.test "front-end/test/${suite}.cjs"
+  done
+)
 ```
 
-If you need to acquire Playwright or Chromium, get approval through the team’s
-normal dependency process first. Set `DOIN_CLIENT_DIR` to test a build stored
-outside `front-end/dist`. The harness prints scenario outcomes and measured upload
-sizes and exits nonzero on a failed assertion or unexpected local HTTP failure.
+| Harness | Coverage | Verified scenarios |
+| --- | --- | ---: |
+| `account-and-cross-feature-workflows.cjs` | Authentication, onboarding, profile uploads, and cross-feature updates | 15 |
+| `event-and-connection-workflows.cjs` | Scheduling, event images, guest capacity, and relationships across sessions | 7 |
+| `event-details.cjs` | Event details, attendance, and organizer actions | 16 |
+| `event-discovery.cjs` | Event search, filters, artwork, and refresh | 15 |
+| `event-forms-connections.cjs` | Event forms, connection actions, and responsive layout | 16 |
+| `responsive-navigation-and-workflows.cjs` | Navigation context, filter restoration, and responsive workflows | 23 |
+| `shared-ui.cjs` | Shared controls, dialogs, notifications, and focus | 16 |
+| `timezones-organizers-and-people-discovery.cjs` | Geographic and legacy timezones, organizer profiles, and People discovery | 9 |
+| **Total** | | **117** |
 
-Other browser harnesses under `front-end/test/` use the same isolated server and Playwright environment.
+### Standalone JWT Chromium harness
 
-| Harness | Coverage |
-|---|---|
-| `shared-ui.cjs` | Shared controls, dialogs, notifications, and focus |
-| `event-discovery.cjs` | Event search, filters, artwork, and refresh |
-| `event-details.cjs` | Event details, attendance, and organizer actions |
-| `event-forms-connections.cjs` | Event forms, connection cards, and responsive layout |
-| `event-and-connection-workflows.cjs` | Event scheduling, images, guest capacity, and connection changes across sessions |
-| `responsive-navigation-and-workflows.cjs` | Navigation context, filter restoration, and event, people, and profile flows across widths |
-| `timezones-organizers-and-people-discovery.cjs` | Geographic and legacy timezones, organizer profiles, and Discover People eligibility |
-
-Run the standalone event formatter checks with `node front-end/test/event-format.test.js` from the repository root.
-
-## Team Conventions
-
-- Store test files in back-end/test/.
-- Name files using the .test.js extension.
-- Use Mocha and Chai for tests.
-- Use Supertest for HTTP endpoint testing.
-- Reset shared mock data between tests.
-- Test successful requests and common error cases.
-- Run all tests before submitting a pull request.
-- Coordinate changes to shared testing configuration.
-
-## Sprint 3 — Database Testing and Seeding
-
-### Database Isolation
-
-Database-backed tests use an isolated MongoDB Atlas test database. Test data must never be stored in the shared development database.
-
-The testing infrastructure enforces the following safeguards:
-
-- `NODE_ENV` must be set to `test`.
-- `TEST_MONGODB_URI` must explicitly identify a test database.
-- Test database names must be `doin_test` or begin with `doin_test_`.
-- Test and development connection URIs must differ.
-- Cleanup requires a verified connection established through the test database helper.
-
-Atlas test credentials must be restricted to the designated
-test database. This permission restriction must be configured
-and verified in MongoDB Atlas before running integration tests.
-
-Developers should use individually assigned test databases to avoid interfering with one another's tests.
-
-### Environment Configuration
-
-Configure the following environment variables in a private test environment:
-
-| Variable | Purpose |
-|---|---|
-| `NODE_ENV` | Set to `test` |
-| `TEST_MONGODB_URI` | Isolated MongoDB Atlas test connection |
-| `JWT_SECRET` | Independent 64-character hexadecimal test signing secret |
-| `APP_ALLOWED_ORIGINS` | Approved origins for API requests |
-
-Create a private `back-end/.env.test` file containing the required test environment variables. The integration testing commands automatically load this file.
-
-Use an individually assigned test database and restricted Atlas credentials. Verify the database permissions before running integration tests.
-
-The `.env.test` file must never be committed to version control.
-Never commit database credentials, connection strings containing credentials, or JWT secrets.
-
-## Database Testing and Seeding (#164)
-
-### Database Isolation
-
-Integration tests require a dedicated MongoDB test database. Each developer should use an isolated database named `doin_test` or `doin_test_<name>`.
-
-Database users should have `readWrite` permissions restricted to their assigned test database.
-
-### Local Configuration
-
-Create a `.env.test` file in the `back-end` directory containing:
-
-- `NODE_ENV=test`
-- `PORT=0`
-- `TEST_MONGODB_URI`
-- `JWT_SECRET`
-- `APP_ALLOWED_ORIGINS`
-
-The MongoDB connection string must explicitly include the test database name. Never commit database credentials or JWT secrets.
-
-### Running Tests
-
-Run focused database infrastructure unit tests:
+Run the session harness against the same frontend build and Playwright installation from the repository root. It uses a local synthetic HTTP fixture to reproduce session and network outcomes. It requires no Atlas connection or private environment file.
 
 ```bash
-npm test -- --grep '\[Maurice\] (Development Seeding|Database Fixtures|Database Model Fixtures|Database Safety|Authentication Helpers)'
+node front-end/test/jwt-authentication.cjs
 ```
 
-Run live MongoDB integration tests:
+## Atlas integration tests
 
-```bash
-npm run test:integration
-```
+The standard integration commands load the private file `back-end/.env.test`. Set the variables below. [Complete environment examples](../README.md#environment-configuration)
 
-Generate integration test coverage:
+| Variable | Value |
+| --- | --- |
+| `NODE_ENV` | `test` |
+| `TEST_MONGODB_URI` | URI for an isolated Atlas database explicitly named `doin_test` or `doin_test_<name>` |
+| `JWT_SECRET` | Independent 64-character hexadecimal test signing key |
+| `APP_ALLOWED_ORIGINS` | Exact testing origins. Local examples are `http://localhost:5173` and `http://127.0.0.1:5173`. |
+| `PORT` | Optional HTTP port. `0` requests an ephemeral port when starting the server. |
 
-```bash
-npm run test:integration:coverage
-```
+Verify that the Atlas user has `readWrite` access restricted to the assigned test database. Keep `MONGODB_URI` for development or production, with separate credentials. Changing credentials or connection options alone does not isolate records. Keep both private environment files out of version control.
 
-### Individual Integration Testing and Coverage
+The standard integration suite uses `connectTestDatabase()` to verify the configured database and `clearTestDatabase()` to delete documents from registered test collections while preserving indexes. Run it only with exclusive access to a disposable test database. Never use a shared development or production database. The final verification ran all 14 integration files on Atlas through a temporary runner that scoped the models and cleanup to disposable collections. The browser harnesses create their own disposable collections automatically.
 
-Integration tests must be placed under `test/integration/` and include the developer's ownership marker in the Mocha `describe()` block.
+The integration helpers in `test/helpers/` provide the verified connection, cleanup, and test session setup. Use `createAuthenticatedTestUser()` for a test user, `createTestSession(Session, userId)` to create the signed token and stored session, and `authenticateRequest(request, session)` to attach the session cookie and approved origin. For a suite using canonical data, `seedTestDatabase()` populates the verified database with user, event, and connection request fixtures.
 
-```javascript
-describe("[Alpartun] Authentication Integration", () => {
-  // Integration tests
-});
-```
+### Focused Atlas runs
 
-Run all integration tests:
-
-```bash
-npm run test:integration
-```
-
-Run integration tests belonging to a specific developer:
+Run these commands from `back-end/` with the same isolated configuration.
 
 ```bash
 npm run test:integration -- --grep '\[Alpartun\]'
-```
-
-Run a specific integration test suite:
-
-```bash
-npm run test:integration -- --grep "Authentication Integration"
-```
-
-Run an individual test by its description:
-
-```bash
-npm run test:integration -- --grep "rejects expired JWTs"
-```
-
-Generate owner-filtered integration coverage:
-
-```bash
+npm run test:integration -- --grep 'Authentication Integration'
 npm run test:integration:coverage -- --grep '\[Alpartun\]'
-```
-
-Generate owner-filtered unit test coverage:
-
-```bash
-npm run test:coverage:individual -- --grep '\[Alpartun\]'
-```
-
-Replace `Alpartun` with your own name.
-
-Integration testing commands use `--fail-zero` to ensure that the command fails if no matching tests are executed.
-
-These conventions apply to:
-
-- Authentication and interests testing (#170)
-- Profile and discovery testing (#175)
-- Event API testing (#181)
-- Participation and connection testing (#187)
-
-### Database Namespace Isolation
-
-Development and production connection strings must not target reserved test database namespaces.
-
-Test database connection strings must explicitly target `doin_test` or `doin_test_<name>`.
-
-Different credentials or connection options do not constitute database isolation.
-
-The integration application can only be created after establishing a verified test database connection through `connectTestDatabase()`.
-
-### Seed Account Collision Handling
-
-Development seeding validates canonical user IDs, emails, and case-insensitive usernames against existing accounts before inserting fixtures.
-
-If a collision is detected:
-
-- Seeding stops with an error.
-- Existing accounts are not overwritten or deleted.
-- User IDs are not automatically remapped.
-- Dependent event and connection fixtures are not seeded.
-
-Matching seed accounts are preserved, including existing profile modifications.
-
-Development seeding should not run concurrently with account creation or modification.
-
-### Database Safety
-
-- Database testing requires `NODE_ENV=test`.
-- Test database names must follow the `doin_test` naming convention.
-- Test and development database connection strings must differ.
-- Database cleanup requires a verified test database connection.
-- Cleanup removes documents while preserving indexes.
-- Integration tests must never target shared development or production data.
-
-### Development Seeding
-
-Development fixtures can be inserted using:
-
-```bash
-npm run seed
-```
-
-Development seeding requires `NODE_ENV=development` and the `doin_dev` database.
-
-The seeding implementation:
-
-- Converts canonical fixture IDs to MongoDB `_id` fields.
-- Validates documents using Mongoose before insertion.
-- Executes document validation middleware.
-- Seeds users before events and connection requests.
-- Uses `$setOnInsert` and upserts to preserve existing records.
-- Supports repeated execution without duplicating fixture records.
-- Does not automatically reset the database during application startup.
-
-### Live Integration Test Coverage
-
-Live integration tests verify:
-
-- Database connectivity and persistence.
-- Safe database cleanup and index preservation.
-- JWT authentication with persistent sessions.
-- Rejection of revoked sessions and deleted users.
-- User and event fixture persistence.
-- Repeatable seeding without duplicate records.
-- Preservation of existing record modifications.
-- Canonical connection request pair keys.
-
-### Testing Commands
-
-Run the existing unit tests:
-
-`npm test`
-
-Run unit tests with coverage:
-
-`npm run test:coverage`
-
-Run individual developer coverage:
-
-`npm run test:coverage:individual -- --grep '\[Maurice\]'`
-
-Run database integration tests after configuring the isolated test environment:
-
-`npm run test:integration`
-
-Run database integration tests with coverage:
-
-`npm run test:integration:coverage`
-
-The integration tests are separated from ordinary unit tests because they require an active database connection. All testing commands preserve the fail-zero requirement.
-
-## Live Participation and Connection Integration Tests (#187)
-
-The participation and connection APIs are tested against an isolated MongoDB Atlas database using Mocha, Chai, Supertest, and c8.
-
-These integration tests use actual Mongoose models, persistent JWT sessions, and authenticated test users. Database operations are not mocked.
-
-### Test Files
-
-| File | Tests |
-|---|---:|
-| `test/integration/rsvp.test.js` | 18  |
-| `test/integration/my-events.test.js` | 15   |
-| `test/integration/connections.test.js` | 36 |
-| `test/integration/participation-persistence.test.js` | 7 |
-| **Total** | **76** |
-
-### Verified Behavior
-
-- RSVP and leave operations persist in MongoDB.
-- Duplicate registrations and event overbooking are prevented.
-- Concurrent RSVP and leave operations are handled atomically.
-- Legacy organizer attendance does not consume guest capacity.
-- Joined and Hosting filters return the correct persisted events.
-- Private participation and relationship endpoints enforce JWT authentication and authorization.
-- Concurrent connection requests cannot create duplicate active relationships.
-- MongoDB enforces the partial unique relationship index.
-- Relationship status transitions enforce sender and recipient permissions.
-- Both participants can disconnect and establish new connections.
-- Private user and internal database fields are excluded from API responses.
-- Participation, relationships, and JWT sessions persist across database reconnections.
-- Concurrent RSVP and event cancellation preserve a consistent database state.
-- Unauthenticated leave requests return 401 without modifying attendance.
-- Declined and cancelled requests disappear from both users' pending lists, reject further status transitions, and permit replacement requests.
-
-
-### Running the Tests
-
-Run all participation and connection integration tests:
-
-```bash
 npm run test:integration -- --grep '\[Maurice\] (Live RSVP Integration|Live My Events Integration|Live Connections Integration|Participation Persistence Integration)'
 ```
 
-Run all Maurice-owned integration tests:
+The participation and relationship suites verify persisted RSVP and leave, Joined and Hosting filters, the relationship unique index, concurrent operations, transition permissions, and disconnect and reconnect behavior. They also check that private user and database fields stay out of responses. [Issue #187](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/187)
 
-```bash
-npm run test:integration -- --grep '\[Maurice\]'
-```
+### Development seeding
 
-Generate individual unit test coverage:
+The development seed command is `npm run seed` from `back-end/`. It requires explicit `NODE_ENV=development` and a `MONGODB_URI` targeting `doin_dev`. It validates the connection and fixtures, rejects user ID, email, and username conflicts, and inserts missing users, events, and connection requests while preserving existing records. Coordinate access before seeding shared development data. Normal Express startup leaves existing data in place.
 
-```bash
-npm run test:coverage:individual -- --grep '\[Maurice\]'
-```
+## Final integration verification (#189)
 
-Generate individual integration test coverage:
+| Check | Verified result |
+| --- | --- |
+| Backend unit tests | 650 passed, zero failed, zero skipped |
+| Atlas integration | 170 passed across 14 files |
+| Migrated Chromium workflows | 117 scenarios passed across eight suites |
+| Standalone JWT Chromium harness | Six checkpoints passed |
+| Focused Chromium acceptance | Three checks passed. Mismatched passwords, a rejected profile save, and a host capacity conflict all showed the expected feedback without persisting the rejected changes. |
+| Express restart | Six verification groups passed. A fresh Express process on the same port restored the original JWT sessions and persisted accounts, profiles, events, attendance, connections, and connection requests without reseeding. |
+| Authorization audit | 18 tests passed across 19 protected method and path combinations |
+| Frontend quality | Lint, production build, and both frontend unit test files passed |
+| Sprint 3 acceptance | All seven user stories verified |
+| Atlas cleanup | Zero disposable Atlas collections remained after cleanup |
 
-```bash
-npm run test:integration:coverage -- --grep '\[Maurice\]'
-```
+The manual walkthrough also reported successful persistence across an Express restart with two signed-in browser sessions and no reseeding.
 
-### Test Results
+### Sprint 3 acceptance
 
-Verified December 7, 2026:
+| Story | Evidence |
+| --- | --- |
+| [#153](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/153) Account and authentication | Registration and validation, login and logout, JWT handling, salted credentials, and account persistence |
+| [#154](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/154) Profiles and interests | Select or skip interests, finish onboarding, edit profiles, preserve existing interests, reject invalid or unauthorized changes, and restore profiles after restarting |
+| [#155](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/155) People discovery | Search by name or username, filter by interest, view updated public profiles, check privacy and loading, failure, and empty states, and recheck discovery after restarting |
+| [#156](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/156) Event creation and discovery | Create and validate events, find active events with filters, view saved details, and discover the same events after restarting |
+| [#157](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/157) Event management | Enforce organizer permissions, edit images, timezones, and capacity, preserve attendees, show rejected changes, and persist edits and cancellations |
+| [#158](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/158) Participation | Verify join and leave, My Events, host and capacity restrictions, atomic concurrent RSVPs, and persisted attendance |
+| [#159](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/159) Connections | Verify request lifecycle, privacy, updates across two sessions, disconnect and reconnect, and persisted relationships |
 
-- 74 new live participation and connection integration tests.
-- 93 total Maurice-owned integration tests passing.
-- Individual unit test line coverage: 67.86%.
-- Individual integration test line coverage: 63.61%.
-- Participation route unit test coverage: 100%.
-- Connection route unit and integration test coverage: 86.56%.
+### Production fixes
 
-Both individual coverage reports exceed the course's 10% requirement. Coverage percentages are measured separately and are not additive.
+1. Event edits handle legacy records whose attendee list included the organizer. The edit validates guest capacity, preserves all guests, and removes the organizer entry in the same update while checking the original snapshot. [Event management route](src/routes/eventManagement.js)
+2. Profile edits return the existing `409 DUPLICATE_USERNAME` response when a concurrent update wins the case-insensitive username claim. Unrelated database errors follow the normal error handler. [User routes](src/routes/users.js)
+3. The event-edit snapshot compares the exact stored timezone. An unrelated edit can preserve a legacy `GMT` value without a false conflict, and an intentional timezone change still works. [Event management regression tests](test/eventManagementMongo.test.js)
 
-### Database Safety
+The Sprint 2 profile-image, event-and-relationship, and HTTP contract regressions were migrated to JWT and MongoDB-compatible fixtures. The obsolete mock host RSVP and leave case was removed after its equivalent live test verified host restrictions, discovery, joined events, and guest capacity. The live suite preserves the ownership marker. The migrated browser suites retained the normal Sprint 2 journeys and added a returning-user sign-in and reload check. [Sprint 2 baseline PR #195](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/pull/195) · [Live event migration PR #222](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/pull/222)
 
-All live integration tests reuse the verified database helpers introduced in #164. Tests require an isolated test database, clear records between test cases, preserve database indexes, and disconnect after execution.
+### Verification limits
 
-Shared development and production databases must never be used for integration testing.
-
-### Remaining Cross-Feature Verification
-
-The existing Sprint 2 event-and-relationship contract suite currently reports seven passing and three failing tests. The remaining failures involve legacy authentication in public profile statistics and connection workflows.
-
-The migrated integration tests independently verify disconnection, reconnection, relationship privacy, and participation behavior.
-
-Public profile statistics synchronization and remaining legacy contract migration require coordination with #189.
-
-Concurrent RSVP, event cancellation, and capacity-editing regression coverage requires coordination with #181.
-
-Database reconnection persistence has been verified. Complete backend process restart verification remains part of #189.
-
-### Database Helpers
-
-Located in `test/helpers/database.js`:
-
-- `connectTestDatabase()` — Establishes and verifies a test database connection.
-- `clearTestDatabase()` — Removes documents from registered test collections while preserving indexes.
-- `disconnectTestDatabase()` — Closes the database connection.
-- `assertTestConnection()` — Verifies that a model uses the approved test connection.
-
-Database-backed test suites should connect before testing, clear test data between tests, and disconnect after testing.
-
-### Shared Fixtures
-
-Canonical seed data is maintained in `src/data/seeds.js`.
-
-The shared fixture functions in `src/data/databaseFixtures.js` convert existing records into MongoDB documents while preserving their string IDs.
-
-Available functions:
-
-- `toDatabaseDocument()`
-- `getUserFixtures()`
-- `getEventFixtures()`
-- `getConnectionRequestFixtures()`
-
-The `seedTestDatabase()` helper in `test/helpers/fixtures.js` populates an empty test database using the supplied Mongoose models.
-
-Fixture functions return independent copies of the original seed data.
-
-### Authenticated API Testing
-
-Authentication helpers are located in `test/helpers/auth.js`.
-
-- `getTestAuthConfig()` — Validates test authentication configuration.
-- `createTestSession(Session, userId)` — Generates a signed JWT and its corresponding database session.
-- `authenticateRequest(request, session)` — Attaches the authentication cookie and approved Origin header to a Supertest request.
-
-Authenticated tests require an existing eligible test user. Canonical seed users do not have login credentials.
-
-### Development Seeding
-
-The implemented development seed command uses the shared
-environment configuration, database connection module,
-and Mongoose models.
-
-From the back-end directory, run:
-
-```bash
-npm run seed
-```
-
-The command requires NODE_ENV=development and an explicit
-doin_dev database in MONGODB_URI.
-
-It validates the connected database and canonical fixtures,
-checks account collisions, and inserts missing records
-without overwriting existing records.
-
-Development seeding must not run concurrently with account
-creation or modification. Coordinate access with the team
-before seeding the shared development database.
-
-Development seeding does not run automatically during
-normal server startup. Authentication sessions are never
-seeded.
-
-### Integration Status
-
-The shared database connection, database safety helpers,
-canonical fixtures, development seeding, authentication
-helpers, and live integration testing infrastructure
-are implemented.
-
-Live MongoDB tests are available through:
-
-```bash
-npm run test:integration
-npm run test:integration:coverage
-```
-
-These commands load the private .env.test configuration
-and require an isolated, verified test database.
-
-Individual integration coverage can be generated with:
-
-```bash
-npm run test:integration:coverage -- --grep '\[Alpartun\]'
-```
-
-Replace Alpartun with the relevant developer's test label.
-
-Remaining feature migrations and final cross-feature
-regression verification are tracked in
-[#189](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/189).
-
-See the [Browser integration](#browser-integration)
-section for browser regression testing instructions.
+Browser execution was limited to Chromium. PR #195's historical 160-scenario count has no verified one-to-one mapping to the current browser harnesses. The counts above record the runs completed for #189. The documentation records these results without an additional test run.
