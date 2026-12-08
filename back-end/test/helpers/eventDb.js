@@ -11,6 +11,7 @@ export function mockEventDatabase() {
   const originalSave = Event.prototype.save;
 
   let documents = [];
+  let writeCalls = 0;
 
   function matchesValue(value, condition) {
     if (condition && typeof condition === "object" && "$regex" in condition) {
@@ -54,8 +55,12 @@ export function mockEventDatabase() {
   // The participation routes update attendance with one atomic
   // call; the stub applies the same filter and set changes to
   // the stored document and returns it, the way the database
-  // would.
+  // would. The edit and cancel routes write through the same
+  // call with $set updates, which the stub does not apply, so
+  // every call is counted and tests can prove a rejected
+  // request attempted no write at all.
   Event.findOneAndUpdate = async (filter, update) => {
+    writeCalls += 1;
     const event = documents.find((doc) => matches(doc, filter));
     if (!event) return null;
     const added = update.$addToSet?.attendeeIds;
@@ -85,6 +90,9 @@ export function mockEventDatabase() {
     },
     get events() {
       return documents;
+    },
+    get writeCalls() {
+      return writeCalls;
     },
     restore() {
       Event.find = originalFind;

@@ -393,6 +393,7 @@ describe("[Alp] JWT authorization across protected routes", function () {
       .send({ title: "Changed without sign in" });
     expect(noSignIn.status).to.equal(401);
     expect(db.events[0].title).to.equal("Tennis Meetup");
+    expect(db.writeCalls).to.equal(0);
 
     const cookie = signIn("user-jordan");
 
@@ -408,10 +409,12 @@ describe("[Alp] JWT authorization across protected routes", function () {
       .set("Cookie", cookie);
     expect(cancelled.status).to.equal(403);
     expect(db.events[0].status).to.equal("active");
+    expect(db.writeCalls).to.equal(0);
 
     const rsvp = await request(app).post("/api/events/event-1/rsvp");
     expect(rsvp.status).to.equal(401);
     expect(db.events[0].attendeeIds).to.deep.equal([]);
+    expect(db.writeCalls).to.equal(0);
 
     const bio = await request(app)
       .patch("/api/users/user-alex")
@@ -439,7 +442,7 @@ describe("[Alp] JWT authorization across protected routes", function () {
     expect(db.events[0].attendeeIds).to.deep.equal(["user-alex"]);
   });
 
-  it("another user sees only the public profile, with events and connections present", async function () {
+  it("another user sees only the public profile, with events, attendance, and connections present", async function () {
     ConnectionRequest.find = async () => [
       new ConnectionRequest({
         senderId: "user-alex",
@@ -447,17 +450,32 @@ describe("[Alp] JWT authorization across protected routes", function () {
         status: "accepted",
       }),
     ];
+    const attendedEvent = { ...seeds.events[1], attendeeIds: ["user-alex"] };
+    db.setEvents([seeds.events[0], attendedEvent]);
 
     const res = await request(app)
       .get("/api/users/user-alex")
       .set("Cookie", signIn("user-jordan"));
 
     expect(res.status).to.equal(200);
+    expect(Object.keys(res.body).sort()).to.deep.equal([
+      "bio",
+      "id",
+      "imageUrl",
+      "interests",
+      "location",
+      "name",
+      "profileComplete",
+      "stats",
+      "username",
+    ]);
     expect(res.body.name).to.equal("Alex Morgan");
     expect(res.body.username).to.equal("alexmorgan");
-    expect(res.body.stats.connections).to.equal(1);
-    expect(res.body.stats.hosted).to.equal(1);
-    expect(res.body.stats.attended).to.equal(0);
+    expect(res.body.stats).to.deep.equal({
+      connections: 1,
+      hosted: 1,
+      attended: 1,
+    });
     expect(res.body).to.not.have.property("email");
     expect(res.body).to.not.have.property("credentials");
     expect(res.body).to.not.have.property("password");

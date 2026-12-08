@@ -134,11 +134,14 @@ file. A token with a wrong signature is rejected even when
 its session record exists, so the rejection proves the
 signature check. A revoked session is rejected on every
 protected route. Rejected edits, cancellations, and RSVPs
-leave the stored event and profile records unchanged.
-Leaving an event removes only the signed in user, even when
-the request body names another user. A profile read by a
-different signed in user returns only the public fields,
-checked with event and connection records present.
+leave the stored event and profile records unchanged, and
+the event stub counts its update calls so the tests also
+prove no write was attempted. Leaving an event removes
+only the signed in user, even when the request body names
+another user. A profile read by a different signed in user
+returns exactly the public fields and the exact profile
+statistics, checked with hosted, attended, and connection
+records present.
 
 Related coverage already exists in other files.
 `test/session-lifecycle.test.js`, `test/session-token.test.js`,
