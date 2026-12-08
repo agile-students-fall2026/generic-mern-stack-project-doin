@@ -2,6 +2,7 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/requireAuth.js";
 import Event from "../models/Event.js";
+import { guestIds } from "../shared/eventFields.js";
 
 import {
     sendEventError,
@@ -102,11 +103,18 @@ export async function updateEvent(req, res, next) {
         }
 
         const existing = event.toObject();
+        const attendeeIds = guestIds(existing);
+        const changes = { ...result.data };
+
+        // Remove legacy organizer entries only if the original snapshot still matches.
+        if (attendeeIds.length !== existing.attendeeIds.length) {
+            changes.attendeeIds = attendeeIds;
+        }
 
         // Validate the complete resulting document.
         const candidate = new Event({
             ...existing,
-            ...result.data,
+            ...changes,
         });
 
         try {
@@ -135,7 +143,8 @@ export async function updateEvent(req, res, next) {
             date: existing.date,
             startTime: existing.startTime,
             endTime: existing.endTime,
-            timezone: existing.timezone,
+            // Compare the stored spelling before the timezone setter can canonicalize it.
+            $expr: { $eq: ["$timezone", { $literal: existing.timezone }] },
             location: existing.location,
             category: existing.category,
             imageUrl: existing.imageUrl,
@@ -143,10 +152,9 @@ export async function updateEvent(req, res, next) {
             attendeeIds: [...existing.attendeeIds],
         };
 
-        // Update editable fields only.
         const updatedEvent = await Event.findOneAndUpdate(
             filter,
-            { $set: result.data },
+            { $set: changes },
             { new: true }
         );
 

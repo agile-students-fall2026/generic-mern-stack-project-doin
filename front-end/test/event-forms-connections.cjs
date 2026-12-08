@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { mkdir, mkdtemp, writeFile } = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { startLegacyBrowserServer } = require("./legacy-browser-server.cjs");
+const { startBrowserServer } = require("./browser-server.cjs");
 
 const root = path.resolve(__dirname, "../..");
 const clientDirectory = path.resolve(process.env.DOIN_CLIENT_DIR ?? path.join(root, "front-end/dist"));
@@ -28,6 +28,7 @@ const measurements = {};
 const errors = [];
 const httpFailures = [];
 let origin;
+let requestHeaders;
 let output;
 
 const heading = (page, name) => page.getByRole("heading", { name, exact: true });
@@ -49,7 +50,7 @@ async function check(name, run) {
 
 async function api(context, method, route, status, user, data) {
   const response = await context.request.fetch(origin + "/api" + route, {
-    method, headers: { Origin: origin, ...(user && { "Mock-User-Id": user }) }, data,
+    method, headers: await requestHeaders(user), data,
   });
   assert.equal(response.status(), status, route + " " + await response.text());
   return response.json();
@@ -191,9 +192,8 @@ async function main() {
   output = process.env.DOIN_BROWSER_OUTPUT_DIR ?? await mkdtemp(path.join(os.tmpdir(), "doin-forms-connections-"));
   await mkdir(output, { recursive: true });
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
-  const testServer = await startLegacyBrowserServer(root, clientDirectory);
-  const { server } = testServer;
-  origin = testServer.origin;
+  const testServer = await startBrowserServer(root, clientDirectory);
+  ({ origin, requestHeaders } = testServer);
   let browser;
   try {
     browser = await chromium.launch();
@@ -579,8 +579,11 @@ async function main() {
     await writeFile(path.join(output, "results.json"), JSON.stringify({ scenarios, measurements, review, errors, httpFailures }, null, 2));
     console.log(scenarios.length + " event form and connection browser scenarios passed. Evidence in " + output);
   } finally {
-    if (browser) await browser.close();
-    if (server.listening) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    try {
+      if (browser) await browser.close();
+    } finally {
+      await testServer.close();
+    }
   }
 }
 

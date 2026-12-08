@@ -112,6 +112,35 @@ function api(method, path) {
             .not.to.have.property("attendeeIds");
     });
 
+    it("edits legacy events at guest capacity and preserves every guest", async function () {
+        const storedAttendees = ["user-jordan", "user-alex", "user-taylor"];
+        const guests = ["user-jordan", "user-taylor"];
+        event.attendeeIds = storedAttendees;
+
+        const response = await api("patch", "/api/events/event-tennis")
+            .send({ title: "New Title", capacity: 2 });
+
+        expect(response.status).to.equal(200);
+        expect(response.body).to.include({ title: "New Title", capacity: 2, organizerId: "user-alex" });
+        expect(response.body.attendeeIds).to.deep.equal(guests);
+        expect(capturedFilter.attendeeIds).to.deep.equal(storedAttendees);
+        expect(event.attendeeIds).to.deep.equal(guests);
+        await event.validate();
+    });
+
+    it("rejects legacy capacity changes below the guest count without writing", async function () {
+        const storedAttendees = ["user-jordan", "user-alex", "user-taylor"];
+        event.attendeeIds = storedAttendees;
+
+        const response = await api("patch", "/api/events/event-tennis")
+            .send({ capacity: 1 });
+
+        expect(response.status).to.equal(409);
+        expect(response.body.error.code).to.equal("CAPACITY_BELOW_GUEST_COUNT");
+        expect(writeCount).to.equal(0);
+        expect(event.attendeeIds).to.deep.equal(storedAttendees);
+    });
+
     it("rejects editing by a different user", async function () {
         currentUser = { id: "user-jordan" };
 
@@ -211,6 +240,19 @@ function api(method, path) {
         expect(capturedFilter.attendeeIds).to.deep.equal([
             "user-jordan",
         ]);
+    });
+
+    it("matches the stored legacy timezone during an unrelated edit", async function () {
+        event = Event.hydrate({ ...event.toObject(), timezone: "GMT" });
+
+        const response = await api("patch", "/api/events/event-tennis")
+            .send({ title: "New Title" });
+
+        expect(response.status).to.equal(200);
+        expect(response.body.timezone).to.equal("GMT");
+        expect(Event.find().cast(Event, capturedFilter).$expr).to.deep.equal({
+            $eq: ["$timezone", { $literal: "GMT" }],
+        });
     });
 
     it("rejects a simulated concurrent modification", async function () {
@@ -346,8 +388,7 @@ it("rejects legacy identity headers on DELETE", async function () {
     });
 
     it("rejects an invalid resulting Mongoose document", async function () {
-        event.organizerId = "user-alex";
-        event.attendeeIds = ["user-alex"];
+        event.attendeeIds = ["user-alex", "user-jordan", "user-jordan"];
 
         const response = await api("patch", "/api/events/event-tennis")
             .send({ title: "New Title" });

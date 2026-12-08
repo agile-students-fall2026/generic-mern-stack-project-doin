@@ -1,40 +1,41 @@
-import { mockEventAuthentication } from "./helpers/eventAuth.js";
+import { mock } from "node:test";
 import { expect } from "chai";
+import Event from "../src/models/Event.js";
+import { getEventFixtures } from "../src/data/databaseFixtures.js";
 import { app, request } from "./helpers/http.js";
-import { resetStore, store } from "../src/data/store.js";
-import { mockParticipationDatabase } from "./helpers/participationDb.js";
+import { mockConnectionsDatabase } from "./helpers/connectionsDb.js";
 
 const host = "user-alex";
 const firstGuest = "user-jordan";
-const existingEvent = "/api/events/event-1";
-let auth;
-
-const api = (method, path, user = host) => {
-  const req = request(app)[method](path);
-
-  const requiresJwt =
-  (method === "post" && path === "/api/events") ||
-  (["patch", "delete"].includes(method) &&
-    /^\/api\/events\/[^/]+$/.test(path)) ||
-  (["post", "delete"].includes(method) &&
-    /^\/api\/events\/[^/]+\/rsvp$/.test(path)) ||
-  (method === "get" &&
-    /^\/api\/users\/[^/]+\/events(?:\?.*)?$/.test(path));
-
-  return requiresJwt
-    ? req.set("Cookie", auth.cookie(user))
-    : req.set("Mock-User-Id", user);
-};
+const outsider = "user-sam";
 
 describe("[Alpartun] Event scheduling, guest capacity, images, and relationship contracts", () => {
+  let db;
+  let events;
+  let eventMocks;
+
   beforeEach(() => {
-    resetStore();
-    auth = mockEventAuthentication(app);
+    db = mockConnectionsDatabase(app);
+    events = new Map();
+    eventMocks = [
+      mock.method(Event, "find", async ({ status }) =>
+        [...events.values()].filter((event) => event.status === status)),
+      mock.method(Event, "findById", async (id) => events.get(id) ?? null),
+      mock.method(Event, "findOneAndUpdate", async (filter, { $set }) => {
+        const event = events.get(filter._id);
+        if (!event || event.organizerId !== filter.organizerId || event.status !== filter.status) return null;
+        return event.set($set);
+      }),
+    ];
   });
 
   afterEach(() => {
-    auth.restore();
+    for (const method of eventMocks) method.mock.restore();
+    db.restore();
   });
+
+  const api = (method, path, user = host) => request(app)[method](path).set("Cookie", db.cookieFor(user));
+  const getProfile = (id) => api("get", `/api/users/${id}`, outsider).expect(200);
 
   it("publishes versioned worldwide timezone options and country and alias mappings", async () => {
     const { body } = await request(app).get("/api/events/timezones").expect(200);
@@ -45,89 +46,49 @@ describe("[Alpartun] Event scheduling, guest capacity, images, and relationship 
     expect(body.aliases["Asia/Calcutta"]).to.equal("Asia/Kolkata");
   });
 
-  it("blocks host RSVP and leave while legacy host entries never occupy a guest place", async () => {
-  const db = mockParticipationDatabase(app);
-
-  try {
-    const stored = store.events[0];
-
-    stored.attendeeIds = [stored.organizerId];
-    stored.capacity = 1;
-
-    db.createEvent({
-      ...stored,
-      _id: stored.id,
-    });
-
-    for (const method of ["post", "delete"]) {
-      const { body } = await request(app)
-        [method](existingEvent + "/rsvp")
-        .set("Cookie", db.cookieFor(stored.organizerId))
-        .expect(403);
-
-      expect(body.error.code).to.equal(
-        "ORGANIZER_CANNOT_RSVP"
-      );
-    }
-
-    expect(
-      (await request(app).get(existingEvent)).body.attendeeIds
-    ).to.deep.equal([]);
-
-    expect(
-      (await request(app).get("/api/events")).body[0].attendeeIds
-    ).to.deep.equal([]);
-
-    const joinedEvents = await request(app)
-      .get(`/api/users/${stored.organizerId}/events?type=joined`)
-      .set("Cookie", db.cookieFor(stored.organizerId))
-      .expect(200);
-
-    expect(joinedEvents.body).to.deep.equal([]);
-
-    const joined = await request(app)
-      .post(existingEvent + "/rsvp")
-      .set("Cookie", db.cookieFor(firstGuest))
-      .expect(200);
-
-    expect(joined.body.attendeeIds).to.deep.equal([
-      firstGuest,
-    ]);
-  } finally {
-    db.restore();
-  }
-});
-
-
   it("reports public aggregate stats without exposing other users' relationship lists", async () => {
-    const event = store.events[0];
-    event.attendeeIds = [event.organizerId, firstGuest];
-    const hostProfile = await request(app).get(`/api/users/${event.organizerId}`).expect(200);
+    const fixture = getEventFixtures()[0];
+    const event = Event.hydrate({ ...fixture, attendeeIds: [host, firstGuest] });
+    events.set(event.id, event);
+
+    const hostProfile = await getProfile(host);
     expect(hostProfile.body.stats).to.include({ hosted: 1, attended: 0 });
-    const guest = await request(app).get(`/api/users/${firstGuest}`).expect(200);
+    const guest = await getProfile(firstGuest);
     expect(guest.body.stats).to.include({ attended: 1 });
-    expect(guest.body).not.to.have.any.keys("connectionRequests", "connectedUsers", "email");
+    expect(guest.body).not.to.have.any.keys("connectionRequests", "connectedUsers", "email", "credentials");
     await api("get", `/api/users/${firstGuest}/connections`).expect(403);
-    await api("delete", existingEvent, event.organizerId).expect(200);
-    expect((await request(app).get(`/api/users/${firstGuest}`)).body.stats.attended).to.equal(0);
+    await api("get", `/api/users/${firstGuest}/connection-requests`).expect(403);
+    await api("delete", `/api/events/${event.id}`, host).expect(200);
+    expect((await getProfile(firstGuest)).body.stats.attended).to.equal(0);
+    expect((await getProfile(host)).body.stats.hosted).to.equal(0);
   });
 
   for (const disconnecting of [host, firstGuest]) {
     it(`allows ${disconnecting} to disconnect, updates both counts, and permits a new request`, async () => {
       const sent = await api("post", "/api/connections/requests").send({ recipientId: firstGuest }).expect(201);
       await api("patch", `/api/connections/requests/${sent.body.id}`, firstGuest).send({ status: "accepted" }).expect(200);
+      for (const id of [host, firstGuest]) {
+        expect((await getProfile(id)).body.stats.connections).to.equal(1);
+      }
+
       const other = disconnecting === host ? firstGuest : host;
       const path = `/api/users/${disconnecting}/connections/${other}`;
-      const outsider = store.users.find((user) => ![host, firstGuest].includes(user.id)).id;
       await request(app).delete(path).expect(401);
       await api("delete", path, outsider).expect(403);
       await api("delete", path, disconnecting).expect(204);
       await api("delete", path, disconnecting).expect(404);
       for (const id of [host, firstGuest]) {
-        expect((await api("get", `/api/users/${id}/connections`, id)).body).to.deep.equal([]);
-        expect((await request(app).get(`/api/users/${id}`)).body.stats.connections).to.equal(0);
+        expect((await api("get", `/api/users/${id}/connections`, id).expect(200)).body).to.deep.equal([]);
+        expect((await getProfile(id)).body.stats.connections).to.equal(0);
       }
-      await api("post", "/api/connections/requests", other).send({ recipientId: disconnecting }).expect(201);
+
+      const reconnect = await api("post", "/api/connections/requests", other)
+        .send({ recipientId: disconnecting }).expect(201);
+      await api("patch", `/api/connections/requests/${reconnect.body.id}`, disconnecting)
+        .send({ status: "accepted" }).expect(200);
+      for (const id of [host, firstGuest]) {
+        expect((await getProfile(id)).body.stats.connections).to.equal(1);
+      }
     });
   }
 });

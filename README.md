@@ -4,449 +4,157 @@
 
 Doin is a hobby-based social discovery app that helps people meet others with shared interests and find activities to do together. Instead of endless scrolling, the goal is to make it easier to turn common interests into real-world connections and events.
 
-> **Project status (December 2026):** Sprint 1 established the React front-end prototype, and Sprint 2 introduced the Express.js back end and front-end integration. Sprint 3 introduces MongoDB Atlas persistence, Mongoose models, JWT-based authentication, development database seeding, and live database integration testing. The core database and authentication infrastructure is implemented. Remaining feature migrations and cross-feature regression testing are being finalized, with final integration verification tracked in issue #189.
+> **Project status (December 2026)**
+>
+> Sprint 3 completed the MongoDB Atlas and JWT migration. Final integration verification covered all seven Sprint 3 user stories. [Issue #189](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/189)
+
 ## The problem
 
 Finding people who share your hobbies can be difficult, particularly when moving to a new city or starting university. Existing social platforms offer ways to communicate, but do not always make it easy to discover activity partners and organize shared experiences.
 
 ## What Doin offers
 
-The MVP focuses on profiles, interests, people discovery, events, and connections. The following features were developed for the **Sprint 1 front-end prototype**:
-
-- **Welcome and account screens:** Welcome, registration, and login pages with form validation and simulated authentication.
-- **Onboarding:** Interest selection and profile setup screens.
-- **Profiles:** View and edit profile information, including username, bio, and interests.
-- **Discover people:** Browse profiles, view individual people, and use search and interest filters.
-- **Explore events:** Browse events, view event details, and search or filter available activities.
-- **Event participation:** Join or leave events through the prototype interface, and browse joined and hosted events in My Events.
-- **Event creation:** Enter event details and add a new event to the prototype's local event list.
-- **Connections:** View connections and requests, send connection requests, and accept or decline incoming requests in the prototype.
-- **Navigation and styling:** React Router navigation, reusable components, and layouts designed for mobile screens.
-
-These features originated in the Sprint 1 front-end prototype.
-Sprint 2 introduced backend integration, and Sprint 3 adds
-MongoDB persistence and JWT-based authentication. Remaining
-feature migrations and final cross-feature verification
-are tracked in issue #189.
+- Register, sign in, select interests, and set up or edit a profile.
+- Find people by name, username, or shared interests and view public profiles.
+- Discover, create, edit, and cancel events, with search and filters for active events.
+- Join or leave events and see joined and hosted events in My Events.
+- Send, accept, decline, or cancel connection requests and disconnect from an existing connection.
 
 ## Technology stack
 
-| Layer | Technology | Status |
-| --- | --- | --- |
-| Front end | React, React Router, Vite, CSS / Tailwind CSS | Implemented; final integration verification pending |
-| Back end | Node.js and Express.js | Implemented; remaining feature migrations in progress |
-| Database | MongoDB Atlas and Mongoose | Connection, models, and seeding implemented |
-| Authentication | JWT and session cookies | Core infrastructure implemented |
-| Testing | Mocha, Chai, Supertest, c8 | Unit and live database testing infrastructure implemented |
-| Project management | GitHub Issues and GitHub Projects | In use |
+| Layer | Technology |
+| --- | --- |
+| Front end | React, React Router, Vite, CSS, and Tailwind CSS |
+| Back end | Node.js and Express.js |
+| Database | MongoDB Atlas and Mongoose |
+| Authentication | Signed JWTs, HTTP-only cookies, and revocable sessions stored in MongoDB |
+| Testing | Mocha, Chai, Supertest, c8, Node.js test runner, and Playwright with Chromium |
+| Project management | GitHub Issues and GitHub Projects |
 
 ## Repository structure
 
 ```text
 .
-├── front-end/         # React application, components, styles, and mock data
-├── back-end/          # Express application directory (Sprint 2 work)
+├── front-end/         # React application and browser regression harnesses
+├── back-end/          # Express API, Mongoose models, seeding, and tests
 ├── ux-design/         # App map, wireframes, and design resources
 ├── README.md          # Project overview and setup instructions
 └── CONTRIBUTING.md    # Team workflow and contribution guidelines
 ```
 
-## Run the front end locally
+## Run locally
 
-### Prerequisites
-
-- Node.js and npm. The front-end documentation specifies **Node.js 22.22 or newer**.
-- Git, to clone the repository.
-
-### Install and start
-
-Clone the repository, then install the front-end dependencies:
+Use Node.js **22.22.0 or newer**, npm, and access to the team's MongoDB Atlas cluster. Install dependencies from the repository root.
 
 ```bash
-git clone https://github.com/agile-students-fall2026/generic-mern-stack-project-doin.git
-cd generic-mern-stack-project-doin/front-end
-npm install
+npm --prefix front-end install
+npm --prefix back-end install --package-lock=false
 ```
 
-Start Vite's development server:
+Set up the backend environment before starting Express. Run the API and Vite in separate terminals from the repository root. [Environment configuration](#environment-configuration)
 
 ```bash
-npm run dev
+npm --prefix back-end run dev
 ```
 
-Open the local URL printed in the terminal, typically **http://localhost:5173**. Keep the terminal running while using the application.
-
-If you have already cloned the repository, navigate to its `front-end` directory and run `npm install` followed by `npm run dev`.
-
-### Other front-end commands
-
-Run these from `front-end/`:
-
 ```bash
-npm run build   # Create a production build
-npm run lint    # Check code with oxlint
-npm run preview # Preview the production build locally
+npm --prefix front-end run dev
 ```
 
-Additional notes are available in [front-end/README.md](front-end/README.md).
+Open the frontend URL printed by Vite, typically `http://localhost:5173`. Vite proxies `/api` and `/static` to `http://localhost:5000`. If the API port changes, update both proxy targets. [Vite configuration](front-end/vite.config.js)
 
-To serve the production build locally, build the React
-application and start Express:
+With the default API port, check that the server is listening with `curl -i http://localhost:5000/api/health`. Express connects to MongoDB before it starts listening. The health endpoint reports whether the HTTP server responds.
+
+Build the frontend before starting Express when you want a single server for the frontend and API.
 
 ```bash
-# From the repository root
 npm --prefix front-end run build
 npm --prefix back-end start
 ```
 
-Open http://localhost:5000 when using local development mode.
-Include that exact browser origin in APP_ALLOWED_ORIGINS.
-
-For deployed production environments, use NODE_ENV=production
-and the application's exact HTTPS origin. Express serves
-the built frontend and API through the same origin.
-
-Vite preview is not a substitute for the integrated
-Express application.
+With the default API port, open `http://localhost:5000` and include that origin in `APP_ALLOWED_ORIGINS`. A production deployment uses `NODE_ENV=production`, a separate database and signing key, and the exact HTTPS application origin.
 
 ## Back-end development
 
-The Express.js backend provides the API, health endpoint, JSON parsing, development CORS, and static serving. It validates Sprint 3 configuration at startup. MongoDB persistence is implemented for migrated features.
-Remaining legacy in-memory operations are being migrated
-as part of Sprint 3.
+### Environment configuration
 
-### Install and start
+Obtain database access and the assigned database names from the team. Use separate Atlas users with `readWrite` permissions restricted to their assigned databases. Add your IP address to the Atlas project's network access list.
 
-Use **Node.js 22.22 or newer**. From the repository root:
+Create private `back-end/.env` and `back-end/.env.test` files from the template if they do not exist. Generate each `JWT_SECRET` privately with `openssl rand -hex 32`. Replace the placeholders and remove unused blank entries. Environment variables already set in the shell take precedence over file values. [Environment template](back-end/.env.example)
 
-```bash
-cd back-end
-npm install --package-lock=false
-```
-
-If you are setting up a new local environment, copy `back-end/.env.example` to `back-end/.env`. Ask the database task owner for the development Atlas URI and use separate, restricted credentials for the test database. Generate a private JWT key for each environment with `openssl rand -hex 32` and put it in that environment's `JWT_SECRET`. Keep credentials in the private backend environment. Never put them in `.env.example`, Vite variables, logs, or browser code.
-
-| Variable | Value |
+| Variable | Required value |
 | --- | --- |
-| `MONGODB_URI` | Required in development and production. Use a `mongodb://` or `mongodb+srv://` URI for that environment. |
-| `TEST_MONGODB_URI` | Required in test mode. Include the test database name in the URI. Test mode always selects this setting. |
-| `JWT_SECRET` | Exactly 64 hexadecimal characters. Generate an independent value for development, test, and production. |
-| `APP_ALLOWED_ORIGINS` | Comma-separated browser origins in `scheme://host[:port]` form with no trailing slash. Local Vite typically uses `http://localhost:5173` and `http://127.0.0.1:5173`. Use the exact HTTPS application origin in production. |
-| `NODE_ENV` | `development`, `test`, or `production`. Defaults to `development` when unset. Set `production` explicitly on the deployed server. |
-| `PORT` | Decimal integer from `0` to `65535`. Defaults to `5000` when unset. Use `0` for an ephemeral port. |
+| `NODE_ENV` | `development` by default. Set `test` for Atlas test runs and `production` for deployments. Set `development` explicitly for seeding. |
+| `PORT` | Backend HTTP port, 5000 by default when unset. Use `0` to request an ephemeral port. |
+| `MONGODB_URI` | Required for development and production. Use the URI for that environment. Development seeding requires the database name `doin_dev`. |
+| `TEST_MONGODB_URI` | Required in test mode. Explicitly name `doin_test` or `doin_test_<name>` in the URI. |
+| `JWT_SECRET` | Exactly 64 hexadecimal characters for the Express app. Use an independent signing key in each environment. |
+| `APP_ALLOWED_ORIGINS` | Comma-separated exact browser origins, including the scheme, actual frontend hostname, and port when it is part of the origin. |
 
-Fill in `NODE_ENV` and `PORT` or remove their blank lines to use the defaults. Shell and deployment environment variables take precedence over `.env`. The origin list is validated at startup and is available to the authentication and CORS tasks.
-
-Different connection strings can target the same database. Coordinate the test database and its restricted Atlas credentials with the owners of [#162](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/162) and [#164](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/164). The database test harness must verify the connected database before cleanup.
-
-From the backend directory, start the server with `npm start`.
-
-The server listens on **http://localhost:5000** by default. For automatic restarts when imported server files change, use `npm run dev` instead of `npm start`. Both commands read `PORT`; for example:
-
-```bash
-PORT=5001 npm run dev
-```
-
-Startup validates the configuration before opening a port. Stop the server with **Ctrl+C**. Check it from another terminal:
-
-```bash
-curl -i http://localhost:5000/api/health
-```
-
-The response is HTTP **200** with `{"status":"ok"}`. Unimplemented API routes return HTTP **404** JSON. Errors use `{"error":{"code":"...","message":"..."}}`; malformed JSON returns **400** with code `INVALID_JSON`. JSON bodies use Express's default **100 KB** limit; oversized bodies return **413**. Unexpected errors return **500** without exposing internal details.
-
-Unsafe API requests must send an exact `Origin` from `APP_ALLOWED_ORIGINS`. Development and test CORS use that same list, allow credentials, and permit `Content-Type`. The production app uses same-origin requests.
-
-### JWT authentication
-
-Doin uses JWT-based authentication with HTTP-only session
-cookies. Registration and login establish authenticated
-sessions, and protected routes verify the session before
-allowing access.
-
-GET /api/users/me returns the authenticated user's public
-profile. POST /api/auth/logout revokes the current session
-and clears the session cookie.
-
-Unsafe requests must provide an allowed Origin to protect
-against cross-site request forgery. Authorization checks
-ensure users can only perform permitted operations.
-
-See the shared [authentication conventions](docs/authentication-conventions.md)
-and [event API contracts](docs/event-api-contracts.md).
-
-### MongoDB Atlas setup (Sprint 3)
-
-Sprint 3 introduces persistent data storage using MongoDB Atlas
-and Mongoose. The database architecture is documented in
-[docs/database-architecture.md](docs/database-architecture.md).
-
-MongoDB connectivity, shared models, development seeding,
-and database testing infrastructure are implemented.
-The steps below describe the required environment setup.
-Remaining feature migrations are being finalized.
-
-#### 1. Configure MongoDB Atlas
-
-1. Create an account at https://www.mongodb.com/cloud/atlas.
-2. Create or obtain access to the team's free MongoDB Atlas cluster.
-3. Create a personal database user with readWrite permissions
-   restricted to the assigned database.
-4. Add your current IP address to the project's network access list.
-5. Obtain the MongoDB connection URI using the Drivers connection option.
-6. Use a separate database and restricted credentials for automated
-   database testing.
-
-Use doin_dev for development and doin_test or doin_test_<name>
-for integration testing. Use separate credentials for each
-environment.
-
-Coordinate database access and database names with the team before
-creating or modifying shared resources.
-
-Do not expose the database to unrestricted network access unnecessarily.
-
-#### 2. Configure environment variables
-
-Create separate private environment files for development and integration testing. From `back-end/`, run:
-
-```bash
-cp -n .env.example .env
-cp -n .env.example .env.test
-```
-
-Do not overwrite existing configured environment files.
-
-**Development: `back-end/.env`**
+Use the development settings in `back-end/.env`.
 
 ```dotenv
 NODE_ENV=development
 PORT=5000
-MONGODB_URI=mongodb+srv://<username>:<password>@<cluster-host>/doin_dev
-JWT_SECRET=<generated-secret>
+MONGODB_URI=mongodb+srv://<dev-user>:<dev-password>@<cluster-host>/doin_dev
+JWT_SECRET=<development-secret>
 APP_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 ```
 
-**Integration testing: `back-end/.env.test`**
+The backend treats `http://localhost:5173` and `http://127.0.0.1:5173` as different origins. Match the URL actually open in the browser. If Vite starts on `http://localhost:5174`, include that exact origin and restart Express. Omit paths, trailing slashes, and wildcards. The allowlist applies to unsafe requests, including requests sent through the Vite proxy. Development and test CORS allow credentials from the configured origins.
+
+Use the Atlas test settings in `back-end/.env.test`.
 
 ```dotenv
 NODE_ENV=test
 PORT=0
-TEST_MONGODB_URI=mongodb+srv://<test-user>:<password>@<cluster-host>/doin_test
-JWT_SECRET=<separate-generated-secret>
+TEST_MONGODB_URI=mongodb+srv://<test-user>:<test-password>@<cluster-host>/doin_test_yourname
+JWT_SECRET=<separate-test-secret>
 APP_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 ```
 
-Replace all placeholders with authorized private credentials. Remove unused blank variables from the environment templates.
+Development and production use `MONGODB_URI`. Test mode uses `TEST_MONGODB_URI` with a separate database and restricted credentials. The ordinary Atlas integration command clears documents from its registered test collections. Reserve an isolated database for the run and keep development and production data out of it. Keep private environment files, credentials, and signing keys out of version control, Vite variables, logs, and browser code. [Database test setup](back-end/TESTING.md#atlas-integration-tests)
 
-Generate a separate JWT secret for each environment:
+### Development seeding
 
-```bash
-openssl rand -hex 32
-```
+Run `npm --prefix back-end run seed` from the repository root to add the canonical user, event, and connection request fixtures. Set `NODE_ENV=development` explicitly and name `doin_dev` in the development URI. Coordinate access before seeding a shared development database. The seed command validates fixtures, rejects account collisions, and preserves existing records. Express startup does not seed data.
 
-Each JWT secret must contain exactly 64 hexadecimal characters.
+### JWT authentication and persistence
 
-Development and production use `MONGODB_URI`, which must not target a test database. Integration tests use `TEST_MONGODB_URI`, which must explicitly name `doin_test` or a database matching the supported `doin_test_<name>` convention.
+Registration and login set an HTTP-only, `SameSite=Strict` cookie containing a signed JWT. Protected routes require a valid JWT and an active MongoDB session. `GET /api/users/me` restores the signed-in profile, and `POST /api/auth/logout` revokes the current session and clears its cookie. Production cookies also require HTTPS. The legacy `Mock-User-Id` header is rejected as an authentication mechanism. [Authentication conventions](docs/authentication-conventions.md) · [Authorization audit #190](back-end/TESTING.md#authorization-audit-190)
 
-Use separate restricted database credentials and coordinate exclusive access to the test database before running integration tests.
-
-The backend defaults to port 5000. The Vite development server typically uses port 5173 and proxies `/api` and `/static` requests to port 5000.
-
-If either port changes, update the relevant proxy configuration and allowed browser origins accordingly.
-
-For a production deployment, explicitly set `NODE_ENV=production`, configure the production database and a separate JWT secret, and use the application's exact HTTPS origin in `APP_ALLOWED_ORIGINS`.
-
-Never commit `.env` or `.env.test` to GitHub.
-
-#### 3. Credential security
-
-- Never commit `.env` files or real connection strings.
-- Keep `.env.example` free of credentials.
-- Do not share database passwords or JWT secrets in GitHub issues,
-  pull requests, screenshots, or application logs.
-- Use restricted database credentials appropriate for each environment.
-- Coordinate credential sharing through the team's approved private
-  communication channel.
-- Rotate credentials immediately if they are accidentally exposed.
-
-#### 4. Database initialization and seeding
-
-The canonical seed fixtures are located in `back-end/src/data/seeds.js` and are mapped to MongoDB documents through `back-end/src/data/databaseFixtures.js`.
-
-From the `back-end/` directory, run:
-
-```bash
-npm run seed
-```
-
-The implemented seed command populates users, events, and connection requests using the canonical fixtures.
-
-The following safety requirements apply:
-
-- `NODE_ENV` must explicitly be set to `development`.
-- `MONGODB_URI` must explicitly target the `doin_dev` database.
-- The script verifies the connected database before inserting records.
-- The models must use the same database connection.
-- Seed documents are validated before insertion.
-- Existing account ID, email, and username conflicts are checked.
-- Existing records are preserved using `$setOnInsert` and upsert operations.
-- Test and production databases must never be used for development seeding.
-
-Seed records retain their existing string identifiers for compatibility with the API contracts.
-
-Coordinate with the team before seeding the shared development database. Automated integration tests use their own database and must not reset development or production data.
-
-#### 5. Verify the application
-
-After configuring the environment, install the backend dependencies:
-
-```bash
-npm install --package-lock=false
-npm start
-```
-
-From a separate terminal, check the API health endpoint:
-
-```bash
-curl -i http://localhost:5000/api/health
-```
-
-An HTTP 200 response confirms that the API is responding.
-
-The server establishes its MongoDB connection before
-starting the HTTP listener. The health endpoint confirms
-that the API is responding but does not independently
-verify ongoing database connectivity or feature persistence.
-
-Final application verification is tracked in issue #189.
-
-#### 6. Database testing
-
-From the back-end directory, run:
-
-```bash
-npm test
-npm run test:coverage
-npm run test:coverage:individual
-npm run test:integration
-npm run test:integration:coverage
-```
-
-The integration commands load .env.test and run tests
-against a dedicated MongoDB test database.
-
-To run individual coverage for tests attributed to a
-specific contributor:
-
-```bash
-npm run test:coverage:individual -- --grep '\[Elize\]'
-```
-
-Replace Elize with the relevant contributor's test label.
-
-The implemented database testing infrastructure verifies
-the test database before cleanup. Integration tests must
-never delete development or production data.
-
-Coordinate exclusive access to shared test databases
-before running integration tests.
-
-See [back-end/TESTING.md](back-end/TESTING.md) for
-additional testing instructions.
-#### 7. Troubleshooting
-
-| Problem | Possible solution |
-| --- | --- |
-| MongoDB connection timeout | Check Atlas network access, cluster availability, and the connection URI. |
-| Authentication failed | Verify the database username, password, and permissions. |
-| Invalid MongoDB URI | Check the URI format, hostname, database name, and encoded credentials. |
-| Invalid JWT_SECRET | Generate a secret containing exactly 64 hexadecimal characters. |
-| Invalid APP_ALLOWED_ORIGINS | Use exact origins without paths, trailing slashes, or wildcards. |
-| Port already in use | Stop the existing server or configure another available port. |
-| Missing environment configuration | Confirm that back-end/.env exists and contains the required variables. |
-| Database test configuration rejected | Verify that TEST_MONGODB_URI explicitly names a separate test database. |
-
-For the course's database requirements, see
-[instructions-3-database.md](instructions-3-database.md).
-
-### Back-end testing
-
-The back end uses Mocha, Chai, Supertest, and c8 for automated testing. Mocha runs the tests, Chai checks the expected results, Supertest sends HTTP requests to Express endpoints, and c8 measures code coverage.
-
-All test files are stored in `back-end/test/` and use the
-`.test.js` extension. Isolated tests can import the Express
-application directly from `src/app.js` without loading `.env`,
-using real database credentials, or starting the server on port 5000.
-Live MongoDB integration tests require a dedicated test database.
-
-From the back-end directory, run:
-
-```bash
-npm test
-```
-
-To run tests and generate a code coverage report:
-```bash
-npm run test:coverage
-```
-
-
-Coverage results are displayed in the terminal, and an HTML report is generated in the back-end/coverage/ directory. Test files and the server entry point are excluded from coverage measurements.
-
-Legacy Sprint 2 tests use `resetStore()` from `src/data/store.js`
-to restore the original mock data between test cases.
-
-Sprint 3 MongoDB integration tests require a dedicated test database
-and the database isolation procedures defined in issue #164.
-
-
-Additional testing conventions, examples, and instructions for contributing new tests are documented in 
-[back-end/TESTING.md](back-end/TESTING.md).
-
-### Browser regression testing
-
-Browser regression harnesses exercise account workflows,
-event discovery, event management, connections, navigation,
-and responsive layouts using Playwright and Chromium.
-
-Setup instructions and available test harnesses are
-documented in the
-[Browser integration guide](back-end/TESTING.md#browser-integration).
-
-Final cross-feature browser regression verification is
-tracked in [#189](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/189).
+MongoDB stores accounts, profiles, interests, sessions, events, attendance, and relationship records. The legacy in-memory store at `back-end/src/data/store.js` is exclusively for isolated tests. The Express runtime and the migrated browser harnesses use MongoDB. Canonical seed templates in `back-end/src/data/seeds.js` provide data for development seeding and supported test fixtures. [Database architecture](docs/database-architecture.md)
 
 ### Application and static files
 
-- `back-end/src/app.js` configures and exports the application **without opening a port**. Use `createApp({ config, publicDirectory, clientDirectory })` to supply configuration and isolated file fixtures in tests.
-- `back-end/src/config.js` exports `loadConfig()` for reading `.env` and `validateConfig(env)` for checking an explicit set of values. Both return `{ nodeEnv, port, mongoUri, jwtSecret, allowedOrigins }`. `mongoUri` is the URI selected for the current mode, `jwtSecret` is a 32-byte `Buffer`, and `allowedOrigins` is an array of exact origin strings.
-- `back-end/src/server.js` validates configuration, connects to MongoDB, and starts the HTTP listener with the validated application settings.
-- `back-end/src/routes/index.js` contains the health route and is the place to mount later feature routers. Mount paths omit `/api` because `app.js` adds that prefix.
-- `back-end/src/middleware/errorHandler.js` supplies the JSON 404 and final error handlers.
-- Files in `back-end/public/` are served under `/static`, so `public/images/example.svg` becomes `/static/images/example.svg`. The initial directory has no demo images; feature owners can add their assets there.
-- If `front-end/dist/index.html` exists **when Express starts**, Express serves the built React app and its assets. Build it with `npm run build` in `front-end/`, then start or restart Express. HTML page navigation falls back to that index for React Router. Missing API routes, static files, and asset files retain 404 responses. Without a build, the API and `/static` still work.
+`back-end/src/app.js` exports the Express app without opening a port so tests can supply isolated configuration and file fixtures. `back-end/src/server.js` validates the environment, opens the database connection, and starts the HTTP listener. Express serves backend public files under `/static` and serves the React build when `front-end/dist/index.html` exists at startup. HTML navigation falls back to the React index. Missing API routes, static files, and assets return 404.
 
-### Data storage and Sprint 3 migration
+### Back-end testing
 
-Sprint 2 uses a shared in-memory store located in
-`back-end/src/data/store.js`, with canonical seed fixtures in
-`back-end/src/data/seeds.js`.
+Run the unit tests from the repository root. Configure the private test environment before running the Atlas integration suite.
 
-During Sprint 3, dynamic data is being migrated to MongoDB through
-Mongoose models. Database schemas, relationships, identifiers,
-and persistence requirements are documented in
-[docs/database-architecture.md](docs/database-architecture.md).
+```bash
+npm --prefix back-end test
+npm --prefix back-end run test:integration
+```
 
-Legacy in-memory operations do not persist after restarting Express.
-Existing in-memory tests use `resetStore()` to isolate test cases.
+The unit suite uses isolated fixtures and needs no Atlas connection. The integration script loads `back-end/.env.test`. [Database cleanup, focused runs, and coverage commands](back-end/TESTING.md)
 
-MongoDB integration tests use a separate test database
-and the implemented database testing infrastructure
-introduced in issue #164.
+### Front-end and browser testing
 
-See [back-end/TESTING.md](back-end/TESTING.md) for additional
-testing instructions and conventions.
+Run the frontend quality checks from the repository root.
+
+```bash
+npm --prefix front-end run lint
+npm --prefix front-end run build
+node --test front-end/test/api-session.test.js front-end/test/event-format.test.js
+```
+
+The eight migrated Playwright harnesses run the built app against Express with real JWT sessions and disposable Atlas test collections. The standalone JWT harness uses a local synthetic HTTP fixture for session and failure handling. [Browser setup and commands](back-end/TESTING.md#browser-integration)
+
+### Final integration verification
+
+The final verification passed **650 backend unit tests**, **170 Atlas integration tests**, and **117 Chromium scenarios** across eight migrated browser suites. The additional JWT, story acceptance, authorization, and Express restart checks passed. All seven Sprint 3 stories were verified, and the cleanup check found zero disposable Atlas collections. The full report covers the three production fixes, preserved Sprint 2 regressions, and verification limits. [Final verification record](back-end/TESTING.md#final-integration-verification-189)
 
 ## Project management and contributions
 

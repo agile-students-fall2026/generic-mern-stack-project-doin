@@ -2,43 +2,48 @@ import { readFileSync } from "node:fs";
 import { expect } from "chai";
 import { app, request } from "./helpers/http.js";
 import { mockOnboardingDatabase } from "./helpers/onboardingDb.js";
-import { resetStore } from "../src/data/store.js";
+import { getUserFixtures } from "../src/data/databaseFixtures.js";
 
 const imageFixtures = JSON.parse(readFileSync(new URL("./fixtures/profile-images.json", import.meta.url), "utf8"));
 const { png } = imageFixtures;
-const profilePath = "/api/users/user-alex";
-
-const getProfile = () => request(app).get(profilePath);
-const patchProfile = (fields) => request(app).patch(profilePath)
-  .set("Mock-User-Id", "user-alex").send(fields);
+const seed = getUserFixtures().find(({ _id }) => _id === "user-alex");
 
 describe('[Alpartun] Profile image validation', () => {
-  beforeEach(resetStore);
+  let db;
+  let client;
+  let user;
+
+  beforeEach(async () => {
+    db = mockOnboardingDatabase();
+    client = request(app);
+    const registration = await client.post("/api/auth/register")
+      .send({ name: "Image Test", email: "image-test@example.test", password: "Password1!" }).expect(201);
+    user = registration.body;
+  });
+
+  afterEach(() => db.restore());
+
+  const getProfile = () => client.get(`/api/users/${user.id}`).expect(200);
+  const patchProfile = (fields, actor = client) => actor.patch(`/api/users/${user.id}`).send(fields);
+
+  async function seedPhoto() {
+    const { username, bio, imageUrl } = seed;
+    await client.post("/api/profiles").send({ username, bio, imageUrl }).expect(200);
+  }
 
   it("keeps the existing seeded HTTPS photo and allows legitimate image paths and clearing a photo", async () => {
-    expect((await getProfile()).body.imageUrl).to.match(/^https:\/\//);
+    await seedPhoto();
+    const original = await getProfile();
+    expect(original.body.imageUrl).to.equal(seed.imageUrl).and.to.match(/^https:\/\//);
     for (const imageUrl of ["https://images.example.com/avatar.png", "http://images.example.com/old.jpg", "/static/images/avatar.jpg", ""]) {
       const result = await patchProfile({ imageUrl });
       expect(result.status).to.equal(200);
       expect(result.body.imageUrl).to.equal(imageUrl);
+      expect((await getProfile()).body.imageUrl).to.equal(imageUrl);
     }
   });
 
   describe("POST /api/profiles", () => {
-    let db;
-    let client;
-    let user;
-
-    beforeEach(async () => {
-      db = mockOnboardingDatabase();
-      client = request(app);
-      const registration = await client.post("/api/auth/register")
-        .send({ name: "Image Test", email: "image-test@example.test", password: "Password1!" }).expect(201);
-      user = registration.body;
-    });
-
-    afterEach(() => db.restore());
-
     it("accepts supported image data during profile setup", async () => {
       const setup = await client.post("/api/profiles").send({ username: "image_test", imageUrl: png }).expect(200);
 
@@ -47,6 +52,7 @@ describe('[Alpartun] Profile image validation', () => {
     });
 
     it("leaves onboarding incomplete if profile setup contains an invalid image", async () => {
+      const original = structuredClone(db.users.get(user.id));
       const setup = await client.post("/api/profiles")
         .send({ username: "badphoto", bio: "Should not persist", imageUrl: "not-an-image-url" }).expect(400);
 
@@ -54,6 +60,7 @@ describe('[Alpartun] Profile image validation', () => {
       expect(db.updateUser.mock.callCount()).to.equal(0);
       const profile = await client.get("/api/users/me").expect(200);
       expect(profile.body).to.deep.equal(user);
+      expect(db.users.get(user.id)).to.deep.equal(original);
     });
   });
 
@@ -65,6 +72,20 @@ describe('[Alpartun] Profile image validation', () => {
       expect((await getProfile()).body.imageUrl).to.equal(imageUrl);
     });
   }
+
+  it("rejects unauthenticated and cross-account image updates without changing the profile", async () => {
+    await seedPhoto();
+    const original = structuredClone(db.users.get(user.id));
+    const other = request(app);
+    await other.post("/api/auth/register")
+      .send({ name: "Other Member", email: "other-image@example.test", password: "Password1!" }).expect(201);
+
+    const unauthorized = await patchProfile({ imageUrl: png }, request(app)).expect(401);
+    expect(unauthorized.body.error.code).to.equal("AUTH_REQUIRED");
+    const forbidden = await patchProfile({ imageUrl: png }, other).expect(403);
+    expect(forbidden.body.error.code).to.equal("FORBIDDEN");
+    expect(db.users.get(user.id)).to.deep.equal(original);
+  });
 
   const invalidValues = [
     ["invalid base64", "data:image/png;base64,!!!"],
@@ -84,11 +105,14 @@ describe('[Alpartun] Profile image validation', () => {
 
   for (const [description, imageUrl] of invalidValues) {
     it(`rejects ${description} without changing the name, bio or photo`, async () => {
+      await seedPhoto();
       const original = (await getProfile()).body;
+      const stored = structuredClone(db.users.get(user.id));
       const result = await patchProfile({ name: "Changed", bio: "Changed", imageUrl });
       expect(result.status).to.equal(400);
       expect(result.body.error).to.include({ code: "VALIDATION_ERROR" });
       expect((await getProfile()).body).to.deep.equal(original);
+      expect(db.users.get(user.id)).to.deep.equal(stored);
     });
   }
 });

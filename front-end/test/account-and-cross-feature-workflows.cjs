@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { existsSync } = require("node:fs");
 const path = require("node:path");
-const { startLegacyBrowserServer } = require("./legacy-browser-server.cjs");
+const { startBrowserServer } = require("./browser-server.cjs");
 
 const root = path.resolve(__dirname, "../..");
 const buildDirectory = path.resolve(process.env.DOIN_CLIENT_DIR ?? path.join(root, "front-end/dist"));
@@ -169,8 +169,8 @@ async function main() {
   } catch (error) {
     throw new Error("Use an existing Playwright installation via PLAYWRIGHT_MODULE. See back-end/TESTING.md.", { cause: error });
   }
-  const testServer = await startLegacyBrowserServer(root, buildDirectory);
-  const { server, signInAs } = testServer;
+  const testServer = await startBrowserServer(root, buildDirectory);
+  const { signInAs } = testServer;
   origin = testServer.origin;
 
   let browser;
@@ -455,12 +455,29 @@ async function main() {
       assert.equal((await api(alice, "GET", "/api/users/me", 200)).id, aliceId);
     });
 
+    await scenario("returning user can sign in and restore the same profile after reload", async () => {
+      await bob.goto(origin + "/login");
+      await heading(bob, "Welcome back");
+      await bob.getByLabel("Email", { exact: true }).fill(credentials[1].email);
+      await bob.getByLabel("Password", { exact: true }).fill(password);
+      const login = await browserRequest(bob, "POST", "/api/auth/login", 200, () => button(bob, "Log in").click());
+      assert.equal((await login.json()).id, bobId);
+      await heading(bob, "Discover People");
+      await nav(bob, "Profile");
+      await bob.reload();
+      await heading(bob, "My Profile");
+      assert.equal((await api(bob, "GET", "/api/users/me", 200)).username, credentials[1].username);
+    });
+
     assert.deepEqual(pageErrors, [], "uncaught browser errors");
     assert.deepEqual(unexpectedFailures, [], "unexpected local network failures");
     console.log(`${passed} account and cross-feature browser scenarios passed with zero uncaught errors or unexpected HTTP failures.`);
   } finally {
-    if (browser) await browser.close();
-    await new Promise((resolve) => server.close(resolve));
+    try {
+      if (browser) await browser.close();
+    } finally {
+      await testServer.close();
+    }
   }
 }
 
