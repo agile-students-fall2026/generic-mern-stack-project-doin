@@ -279,6 +279,55 @@ describe("[Alp] Profile and People Discovery API", function () {
     })
   })
 
+  describe('PATCH /api/users/:userId database conflicts', () => {
+    let db
+    let client
+    let user
+
+    beforeEach(async () => {
+      db = mockOnboardingDatabase()
+      client = request(app)
+      const response = await client.post('/api/auth/register')
+        .send({ name: 'Profile Editor', email: 'profile-edit@example.test', password: 'Password1!' })
+        .expect(201)
+      user = response.body
+      await client.post('/api/profiles').send({ username: 'existingname', bio: 'Saved bio' }).expect(200)
+    })
+
+    afterEach(() => db.restore())
+
+    it('returns 409 when another user claims the username during the edit', async () => {
+      const before = structuredClone(db.users.get(user.id))
+      db.updateUser.mock.mockImplementationOnce(async () => {
+        db.users.set('user-winner', { _id: 'user-winner', username: 'ClaimedName' })
+        throw Object.assign(new Error('duplicate username'), { code: 11000, keyPattern: { username: 1 } })
+      })
+
+      const response = await client.patch(`/api/users/${user.id}`)
+        .send({ username: 'claimedname', bio: 'Should not save' }).expect(409)
+
+      expect(response.body).to.deep.equal({
+        error: { code: 'DUPLICATE_USERNAME', message: 'That username is already taken.' },
+      })
+      expect(db.users.get(user.id)).to.deep.equal(before)
+    })
+
+    it('keeps unrelated duplicate-key errors as sanitized server errors', async () => {
+      const before = structuredClone(db.users.get(user.id))
+      db.updateUser.mock.mockImplementationOnce(async () => {
+        throw Object.assign(new Error('private database diagnostic'), { code: 11000, keyPattern: { email: 1 } })
+      })
+
+      const response = await client.patch(`/api/users/${user.id}`)
+        .send({ username: 'newname', bio: 'Should not save' }).expect(500)
+
+      expect(response.body).to.deep.equal({
+        error: { code: 'INTERNAL_SERVER_ERROR', message: 'An unexpected server error occurred.' },
+      })
+      expect(db.users.get(user.id)).to.deep.equal(before)
+    })
+  })
+
   describe("the routes backed by the User model", function () {
     const originalFindSession = Session.findOne;
     const originalFindEvent = Event.find;

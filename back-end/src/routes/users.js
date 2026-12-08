@@ -48,6 +48,16 @@ function readProfileFields(req, res, { usernameRequired }) {
   return fields;
 }
 
+async function saveProfile(res, user, options) {
+  try {
+    await user.save(options);
+  } catch (error) {
+    if (error.code === 11000 && error.keyPattern?.username === 1) return usernameConflict(res);
+    throw error;
+  }
+  return res.json(serializePublicUser(user));
+}
+
 router.get("/me", requireAuth, (req, res) => {
   res.json(req.currentUser);
 });
@@ -133,8 +143,7 @@ router.patch("/:userId", requireAuth, async (req, res) => {
   if (!fields) return undefined;
   if (fields.username && (await usernameTaken(res, fields.username, user.id))) return undefined;
   Object.assign(user, fields);
-  await user.save();
-  return res.json(serializePublicUser(user));
+  return saveProfile(res, user);
 });
 
 // Profile setup (#98) updates the record registration created, so it is
@@ -149,14 +158,8 @@ profilesRouter.post("/", requireAuth, async (req, res) => {
   if (fields.username && (await usernameTaken(res, fields.username, user.id))) return undefined;
   Object.assign(user, fields);
   user.profileComplete = true;
-  try {
-    // Hydrated defaults must not overwrite fields omitted from the request.
-    await user.save({ pathsToSave: [...Object.keys(fields), "profileComplete"] });
-  } catch (error) {
-    if (error.code === 11000 && error.keyPattern?.username === 1) return usernameConflict(res);
-    throw error;
-  }
-  return res.json(serializePublicUser(user));
+  // Hydrated defaults must not overwrite fields omitted from the request.
+  return saveProfile(res, user, { pathsToSave: [...Object.keys(fields), "profileComplete"] });
 });
 
 export default router;
