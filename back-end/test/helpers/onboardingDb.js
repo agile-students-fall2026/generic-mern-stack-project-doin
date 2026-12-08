@@ -1,4 +1,6 @@
 import { mock } from "node:test";
+import ConnectionRequest from "../../src/models/ConnectionRequest.js";
+import Event from "../../src/models/Event.js";
 import Session from "../../src/models/Session.js";
 import User from "../../src/models/User.js";
 
@@ -51,13 +53,15 @@ export function mockOnboardingDatabase() {
     const record = sessions.get(_id);
     return record?.userId === userId ? structuredClone(record) : null;
   });
+  const findEvents = mock.method(Event, "find", async () => []);
+  const findConnections = mock.method(ConnectionRequest, "find", async () => []);
 
   return {
     users,
     updateUser,
     findAndUpdateUser,
     restore() {
-      for (const method of [insertUser, findUser, updateUser, findAndUpdateUser, insertSession, findSession]) {
+      for (const method of [insertUser, findUser, updateUser, findAndUpdateUser, insertSession, findSession, findEvents, findConnections]) {
         method.mock.restore();
       }
     },

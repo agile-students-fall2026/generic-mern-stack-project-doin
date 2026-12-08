@@ -81,15 +81,13 @@ export function mockConnectionsDatabase(app) {
 
   // User database operations.
 
-  stub(User, "findById", (id) => ({
-    select: async () => {
-      const user = users.get(id);
-
-      return user
-        ? User.hydrate(structuredClone(user))
-        : null;
-    },
-  }));
+  stub(User, "findById", (id) => {
+    const user = users.get(id);
+    const document = user ? User.hydrate(structuredClone(user)) : null;
+    const query = Promise.resolve(document);
+    query.select = async () => document;
+    return query;
+  });
 
   stub(User, "exists", async (filter) => {
     const user = users.get(filter._id);
