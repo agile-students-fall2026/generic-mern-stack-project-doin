@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { mkdir, mkdtemp, writeFile } = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { startLegacyBrowserServer } = require("./legacy-browser-server.cjs");
+const { startBrowserServer } = require("./browser-server.cjs");
 
 const root = path.resolve(__dirname, "../..");
 const clientDirectory = path.resolve(process.env.DOIN_CLIENT_DIR ?? path.join(root, "front-end/dist"));
@@ -23,6 +23,7 @@ const cases = [];
 const errors = [];
 const failures = [];
 let origin;
+let requestHeaders;
 let output;
 
 const button = (scope, name) => scope.getByRole("button", { name, exact: true });
@@ -39,7 +40,7 @@ async function test(name, run) {
 
 async function send(request, method, route, expected, data, userId) {
   const response = await request.fetch(origin + "/api" + route, {
-    method, data, headers: { Origin: origin, ...(userId && { "Mock-User-Id": userId }) },
+    method, data, headers: await requestHeaders(userId),
   });
   assert.equal(response.status(), expected, route);
   return response.json();
@@ -135,9 +136,8 @@ async function main() {
   output = process.env.DOIN_BROWSER_OUTPUT_DIR ?? await mkdtemp(path.join(os.tmpdir(), "doin-shared-ui-"));
   await mkdir(output, { recursive: true });
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
-  const testServer = await startLegacyBrowserServer(root, clientDirectory);
-  const { server } = testServer;
-  origin = testServer.origin;
+  const testServer = await startBrowserServer(root, clientDirectory);
+  ({ origin, requestHeaders } = testServer);
   let browser;
   try {
     browser = await chromium.launch({ headless: true });
@@ -432,8 +432,11 @@ async function main() {
     await writeFile(path.join(output, "results.json"), JSON.stringify({ cases, errors, failures }, null, 2));
     console.log(cases.length + " shared UI browser scenarios passed. Screenshots and evidence in " + output);
   } finally {
-    if (browser) await browser.close();
-    if (server.listening) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    try {
+      if (browser) await browser.close();
+    } finally {
+      await testServer.close();
+    }
   }
 }
 

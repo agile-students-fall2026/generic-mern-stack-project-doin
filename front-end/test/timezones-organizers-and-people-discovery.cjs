@@ -1,14 +1,14 @@
 const assert = require("node:assert/strict");
 const { mkdir, writeFile } = require("node:fs/promises");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
-const { startLegacyBrowserServer } = require("./legacy-browser-server.cjs");
+const { startBrowserServer } = require("./browser-server.cjs");
 
 const repo = path.resolve(process.env.DOIN_REPO_DIR ?? path.join(__dirname, "../.."));
 const clientDirectory = process.env.DOIN_CLIENT_DIR ?? path.join(repo, "front-end/dist");
 const output = process.env.DOIN_BROWSER_OUTPUT_DIR ?? "/tmp/doin-timezones-organizers-and-people-browser";
 const schedule = { date: "2026-12-08", startTime: "09:15", endTime: "10:45" };
 let origin;
+let requestHeaders;
 let signInAs;
 
 const role = (page, type, name) => page.getByRole(type, { name, exact: true });
@@ -23,7 +23,7 @@ const activeNav = (page) => page.locator(".navbar [aria-current=page]");
 
 async function api(request, method, url, status, userId, data) {
   const response = await request.fetch(origin + "/api" + url, {
-    method, data, headers: { Origin: origin, ...(userId && { "Mock-User-Id": userId }) },
+    method, data, headers: await requestHeaders(userId),
   });
   assert.equal(response.status(), status, await response.text());
   return status === 204 ? null : response.json();
@@ -93,10 +93,8 @@ function foreground(page) {
 async function main() {
   await mkdir(output, { recursive: true });
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
-  const { store } = await import(pathToFileURL(path.join(repo, "back-end/src/data/store.js")));
-  const testServer = await startLegacyBrowserServer(repo, clientDirectory);
-  const { server } = testServer;
-  origin = testServer.origin;
+  const testServer = await startBrowserServer(repo, clientDirectory);
+  ({ origin, requestHeaders } = testServer);
   signInAs = testServer.signInAs;
   const errors = [];
   const scenarios = [];
@@ -224,7 +222,7 @@ async function main() {
         });
         verifySchedule(event, canonical);
         // Reproduce a record saved before the canonical catalog was introduced.
-        if (input === "GMT") store.events.find((record) => record.id === event.id).timezone = input;
+        if (input === "GMT") await testServer.setLegacyEventTimezone(event.id);
         const route = "/events/" + event.id;
         await visit(owner, route + "/edit", "Edit Event");
         await zone(owner).click();
@@ -402,8 +400,11 @@ async function main() {
     }, null, 2));
     console.log(`${scenarios.length} timezone, organizer, and People discovery browser scenarios passed, ${screenshots.length} screenshots, zero uncaught page errors.`);
   } finally {
-    if (browser) await browser.close();
-    if (server.listening) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    try {
+      if (browser) await browser.close();
+    } finally {
+      await testServer.close();
+    }
   }
 }
 

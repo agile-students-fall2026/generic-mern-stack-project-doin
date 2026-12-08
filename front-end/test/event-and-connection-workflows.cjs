@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { mkdir, writeFile } = require("node:fs/promises");
 const path = require("node:path");
-const { startLegacyBrowserServer } = require("./legacy-browser-server.cjs");
+const { startBrowserServer } = require("./browser-server.cjs");
 
 const repo = path.resolve(process.env.DOIN_REPO_DIR ?? path.join(__dirname, "../.."));
 const clientDirectory = path.resolve(process.env.DOIN_CLIENT_DIR ?? path.join(repo, "front-end/dist"));
@@ -10,6 +10,7 @@ const viewport = { width: 393, height: 852 };
 const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf7sAAAAASUVORK5CYII=", "base64");
 const title = "Queens Printmaking Workshop";
 let origin;
+let requestHeaders;
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const heading = (page, name) => page.getByRole("heading", { name, exact: true });
@@ -18,7 +19,7 @@ const toast = (page) => page.getByRole("region", { name: "Notification" });
 
 async function api(context, method, route, status, id, data) {
   const response = await context.request.fetch(origin + "/api" + route, {
-    method, data, headers: { Origin: origin, ...(id && { "Mock-User-Id": id }) },
+    method, data, headers: await requestHeaders(id),
   });
   assert.equal(response.status(), status, (await response.body()).toString());
   return status === 204 ? null : response.json();
@@ -67,9 +68,8 @@ async function dismissToast(page, message) {
 async function main() {
   await mkdir(output, { recursive: true });
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
-  const testServer = await startLegacyBrowserServer(repo, clientDirectory);
-  const { server } = testServer;
-  origin = testServer.origin;
+  const testServer = await startBrowserServer(repo, clientDirectory);
+  ({ origin, requestHeaders } = testServer);
   const scenarios = [];
   const errors = [];
   const layouts = [];
@@ -259,8 +259,11 @@ async function main() {
     await writeFile(path.join(output, "results.json"), JSON.stringify({ scenarios, errors, layouts }, null, 2));
     console.log(scenarios.length + " event and connection workflow browser scenarios passed.");
   } finally {
-    if (browser) await browser.close();
-    await new Promise((resolve) => server.close(resolve));
+    try {
+      if (browser) await browser.close();
+    } finally {
+      await testServer.close();
+    }
   }
 }
 

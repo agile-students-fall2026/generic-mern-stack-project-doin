@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { mkdir, writeFile } = require("node:fs/promises");
 const path = require("node:path");
-const { startLegacyBrowserServer } = require("./legacy-browser-server.cjs");
+const { startBrowserServer } = require("./browser-server.cjs");
 
 const repo = path.resolve(process.env.DOIN_REPO_DIR ?? path.join(__dirname, "../.."));
 const clientDirectory = process.env.DOIN_CLIENT_DIR ?? path.join(repo, "front-end/dist");
@@ -10,6 +10,7 @@ const widths = [320, 375, 393, 430, 1280];
 const title = "Weekend board games and a beginner-friendly introduction for neighbors who have never played";
 const longName = "Taylor Marie Brooks-Rivera";
 let origin;
+let requestHeaders;
 
 const role = (page, name, label) => page.getByRole(name, { name: label, exact: true });
 const heading = (page, name) => role(page, "heading", name);
@@ -22,7 +23,7 @@ const userLink = (page, name) => link(page, `View ${name}'s profile`);
 
 async function api(request, method, route, status, id, data) {
   const response = await request.fetch(origin + "/api" + route, {
-    method, data, headers: { Origin: origin, ...(id && { "Mock-User-Id": id }) },
+    method, data, headers: await requestHeaders(id),
   });
   assert.equal(response.status(), status, await response.text());
   return status !== 204 && response.json();
@@ -117,9 +118,9 @@ async function fixtures(request) {
 async function main() {
   await mkdir(output, { recursive: true });
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
-  const testServer = await startLegacyBrowserServer(repo, clientDirectory);
-  const { server, signInAs } = testServer;
-  origin = testServer.origin;
+  const testServer = await startBrowserServer(repo, clientDirectory);
+  const { signInAs } = testServer;
+  ({ origin, requestHeaders } = testServer);
   const errors = [];
   const scenarios = [];
   const screenshots = [];
@@ -466,8 +467,11 @@ async function main() {
     }, null, 2));
     console.log(`${scenarios.length} responsive navigation and workflow browser scenarios passed, ${screenshots.length} screenshots, zero uncaught page errors.`);
   } finally {
-    if (browser) await browser.close();
-    if (server.listening) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    try {
+      if (browser) await browser.close();
+    } finally {
+      await testServer.close();
+    }
   }
 }
 
