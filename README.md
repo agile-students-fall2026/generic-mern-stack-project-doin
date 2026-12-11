@@ -86,6 +86,7 @@ Create private `back-end/.env` and `back-end/.env.test` files from the template 
 | --- | --- |
 | `NODE_ENV` | `development` by default. Set `test` for Atlas test runs and `production` for deployments. Set `development` explicitly for seeding. |
 | `PORT` | Backend HTTP port, 5000 by default when unset. Use `0` to request an ephemeral port. |
+| `APP_LISTEN_HOST` | Optional IPv4 or IPv6 listen address. Omit it to use Node's default listener. Set `127.0.0.1` for the Droplet's systemd deployment. |
 | `MONGODB_URI` | Required for development and production. Use the URI for that environment. Development seeding requires the database name `doin_dev`. |
 | `TEST_MONGODB_URI` | Required in test mode. Explicitly name `doin_test` or `doin_test_<name>` in the URI. |
 | `JWT_SECRET` | Exactly 64 hexadecimal characters for the Express app. Use an independent signing key in each environment. |
@@ -127,7 +128,7 @@ MongoDB stores accounts, profiles, interests, sessions, events, attendance, and 
 
 ### Application and static files
 
-`back-end/src/app.js` exports the Express app without opening a port so tests can supply isolated configuration and file fixtures. `back-end/src/server.js` validates the environment, opens the database connection, and starts the HTTP listener. Express serves backend public files under `/static` and serves the React build when `front-end/dist/index.html` exists at startup. HTML navigation falls back to the React index. Missing API routes, static files, and assets return 404.
+`back-end/src/app.js` exports `createApp`, which lets tests create isolated Express applications without opening a port. `back-end/src/server.js` validates the environment, opens the database connection, and starts the HTTP listener. Express serves backend public files under `/static` and serves the React build when `front-end/dist/index.html` exists at startup. HTML navigation falls back to the React index. Missing API routes, static files, and assets return 404.
 
 ### Back-end testing
 

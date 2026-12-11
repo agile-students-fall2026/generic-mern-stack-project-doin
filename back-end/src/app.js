@@ -3,9 +3,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
+import helmet from "helmet";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import { requireTrustedOrigin } from "./middleware/requireTrustedOrigin.js";
-import apiRouter from "./routes/index.js";
+import { createApiRouter } from "./routes/index.js";
 
 const defaultPublicDirectory = fileURLToPath(new URL("../public/", import.meta.url));
 const defaultClientDirectory = fileURLToPath(new URL("../../front-end/dist/", import.meta.url));
@@ -18,20 +19,38 @@ export function createApp({
 } = {}) {
   const app = express();
   const { nodeEnv, allowedOrigins, jwtSecret } = config;
+  const production = nodeEnv === "production";
   app.locals.authConfig = { nodeEnv, allowedOrigins, jwtSecret };
+  app.disable("x-powered-by");
+
+  if (production) {
+    app.set("trust proxy", "127.0.0.1");
+    app.use(helmet({
+      strictTransportSecurity: false, // The current public HTTPS origin is an IP address.
+      xFrameOptions: { action: "deny" },
+      contentSecurityPolicy: {
+        directives: {
+          fontSrc: ["'self'"],
+          frameAncestors: ["'none'"],
+          imgSrc: ["'self'", "https:", "data:", "blob:"], // Uploads decode locally via blob URLs.
+          styleSrc: ["'self'"],
+        },
+      },
+    }));
+  }
 
   app.use("/api/auth", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
   });
-  if (nodeEnv !== "production") {
+  if (!production) {
     app.use(cors({
       origin: allowedOrigins,
       credentials: true,
       allowedHeaders: ["Content-Type"],
     }));
   }
-  app.use("/api", requireTrustedOrigin, express.json(), apiRouter);
+  app.use("/api", requireTrustedOrigin, createApiRouter(production));
   app.use("/api", notFound);
 
   app.use("/static", express.static(publicDirectory));
@@ -51,5 +70,3 @@ export function createApp({
   app.use(errorHandler);
   return app;
 }
-
-export default createApp();

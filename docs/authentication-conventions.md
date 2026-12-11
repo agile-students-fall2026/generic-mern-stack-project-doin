@@ -17,7 +17,7 @@ Replace Sprint 2's `Mock-User-Id` authentication with signed JWTs and revocable 
 | Identity interface | `requireAuth`, `req.currentUser.id` (string) |
 | Frontend | Centralized AuthContext built on existing `useSession` logic |
 | CSRF | Exact trusted-Origin allowlist on unsafe API methods |
-| Rate limiting | Deferred until public deployment |
+| Rate limiting | Separate production quotas for login and registration by client IP |
 | Refresh tokens | Out of scope |
 
 ## 2. JWT signing and verification
@@ -147,9 +147,40 @@ Introduce one AuthProvider/AuthContext (or equivalent single shared provider) ar
 
 No refresh-token endpoint, rolling expiry or remember-me UI for Sprint 3.
 
-## 10. Authentication rate limiting (deferred)
+## 10. Production rate limiting and security headers (#267)
 
-Rate limiting is not a Sprint 3 implementation or acceptance requirement. Add login and registration abuse controls before public deployment, including suitable IP and account-based limits, bounded counters, appropriate 429 responses and trusted-proxy configuration. This document does not select thresholds, libraries or limiter storage for that future work. Preserve existing password verification and validate input before expensive hashing.
+| Endpoint | Requests per client per 15 minutes | Rationale |
+| --- | ---: | --- |
+| `POST /api/auth/login` | 20 | Allows for ordinary sign-in retries while limiting password verification work. |
+| `POST /api/auth/register` | 10 | Signups are less frequent, and each valid request hashes a password and can create an account. |
+
+After the trusted-origin check, `express-rate-limit` counts each request to the matching endpoint before JSON parsing, including successful and invalid submissions. The limiter uses the library's default IP key, with one quota per IPv4 address or IPv6 `/56`. People on the same public IP or IPv6 prefix share a quota. The endpoint responds with `RateLimit` and `RateLimit-Policy` headers. Once the quota is exhausted, it returns HTTP 429 with `RATE_LIMITED`, an endpoint-specific message shown by the frontend, and `Retry-After` in seconds. All authentication responses keep `Cache-Control: no-store`, and logout remains available to revoke a session.
+
+Each Express application creates a separate in-memory store for each endpoint. A window starts with a client's first counted request. Counters reset on process restart and are local to each backend process. Multiple serving processes would require a shared store to enforce the same limit across instances. Per-IP limits cannot fully prevent distributed attempts against one account. Account-based rate limiting is deferred. Enforcement is enabled in production. Tests can exercise the actual limits with a production-mode app and isolated persistence.
+
+### Nginx reverse proxy
+
+Express trusts only the `127.0.0.1` peer in production, including its IPv4-mapped form. Development and test keep Express's default of ignoring forwarded headers. In the Droplet's HTTPS proxy location, configure Nginx to overwrite `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`. The current `X-Forwarded-For $remote_addr` already replaces any incoming list. Add the `X-Forwarded-Host` override and clear the unused `Forwarded` header. [Express proxy guidance](https://expressjs.com/en/guide/behind-proxies/) · [Nginx header directives](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)
+
+```nginx
+proxy_pass http://127.0.0.1:5000;
+proxy_set_header Host $host;
+proxy_set_header X-Real-IP $remote_addr;
+proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header X-Forwarded-Host $host;
+proxy_set_header Forwarded "";
+```
+
+Set `APP_LISTEN_HOST=127.0.0.1` in the private production environment loaded by the Droplet's systemd service. Keep port 5000 private with the existing firewall. If `proxy_intercept_errors` is enabled, turn it off for this location so clients receive Express's JSON 429. With Docker Compose (#280 and #281), set `APP_LISTEN_HOST=0.0.0.0` inside the container and publish the port only on host loopback. Express inside the container might still see a bridge or gateway peer. Confirm the actual peer address and `req.ip` over the full path, trust only the verified proxy peer, and rerun the quota checks from two client networks before release.
+
+### Helmet and Content Security Policy
+
+Helmet applies to Express production pages, static files, API responses, and errors. It sets `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, and the remaining defaults including same-origin opener and resource isolation. Express disables `X-Powered-By` in every environment.
+
+The policy allows same-origin scripts, styles, fonts and API calls. Images can load from the same origin, external HTTPS URLs, `data:` URLs for saved images, and `blob:` URLs for local file decoding during uploads. React sets the attendance progress width through the element's style property, which works with a same-origin-only stylesheet policy. The policy disallows framing and inline scripts. Nginx continues to own HTTP-to-HTTPS redirection. The current public origin is a literal IP, which browsers cannot store as an HSTS host. Revisit HSTS when a DNS hostname serves the app over trusted TLS. [Helmet defaults](https://helmet.js.org/) · [RFC 6797, section 8.1.1](https://www.rfc-editor.org/rfc/rfc6797#section-8.1.1)
+
+Run the Droplet, browser, and quota checks after deployment. [DigitalOcean verification steps](../back-end/TESTING.md#digitalocean-verification-267)
 
 ## 11. Shared request validation and errors
 
@@ -172,6 +203,7 @@ Explicitly allowlist writable fields and construct database filters/updates from
 | 409 | Existing feature-specific conflict codes | Conflict |
 | 413 | PAYLOAD_TOO_LARGE | Existing parser limit |
 | 415 | UNSUPPORTED_MEDIA_TYPE | Unsupported request encoding/type |
+| 429 | RATE_LIMITED | Production login or registration quota exhausted |
 | 500 | INTERNAL_SERVER_ERROR | Sanitized unexpected failure |
 
 Preserve existing feature errors and status codes where not explicitly changed. Return 401 for authentication failures and 403 for authenticated permission failures. Never send stacks, database URIs, private data or tokens in errors or logs.
@@ -215,7 +247,7 @@ Use isolated Atlas test fixtures, a separate test signing secret, controlled clo
 
 ## 14. Limitations and review
 
-Seven days is an absolute project-specific lifetime. A stolen token can be replayed until expiry or revocation; HttpOnly and CSRF controls reduce particular risks but do not eliminate XSS or token theft. Server-side revocation adds a database lookup and availability dependency on every protected request. No refresh tokens, all-device logout UI, MFA, rate limiting or advanced cross-tab coordination in Sprint 3. Implement abuse controls before public deployment. Single-tab serialization reduces cookie races but does not guarantee ordering across tabs or after uncertain network failures. Concurrent operations in different tabs may result in late cookie responses, a revoked cookie or an unused session; MongoDB transactions protect the server-side replacement operation but cannot make database commits and browser cookie delivery atomic. A lost response can leave the browser with an older revoked token; revalidation and reauthentication may be required. Web Locks and stronger cross-tab coordination are future production improvements. Revisit these limitations before scaling or production hardening.
+Seven days is an absolute project-specific lifetime. A stolen token can be replayed until expiry or revocation; HttpOnly and CSRF controls reduce particular risks but do not eliminate XSS or token theft. Server-side revocation adds a database lookup and availability dependency on every protected request. Refresh tokens, all-device logout, MFA, and advanced cross-tab coordination remain outside the current scope. Production rate limiting uses per-IP quotas as described in section 10. Single-tab serialization reduces cookie races but does not guarantee ordering across tabs or after uncertain network failures. Concurrent operations in different tabs may result in late cookie responses, a revoked cookie or an unused session; MongoDB transactions protect the server-side replacement operation but cannot make database commits and browser cookie delivery atomic. A lost response can leave the browser with an older revoked token; revalidation and reauthentication may be required. Web Locks and stronger cross-tab coordination are future production improvements. Revisit these limitations before scaling or production hardening.
 
 This document records the revised architecture for team review; it is not evidence of implementation or passing tests. Team approval is required before marking #161 complete. Coordinate PR #199 to add the Session collection and correct any conflicting database assumptions; preserve existing disconnected status, case-insensitive username uniqueness and atomic relationship constraints from the backlog.
 
