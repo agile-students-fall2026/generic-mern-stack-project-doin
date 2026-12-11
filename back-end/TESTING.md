@@ -251,6 +251,76 @@ The participation and relationship suites verify persisted RSVP and leave, Joine
 
 The development seed command is `npm run seed` from `back-end/`. It requires explicit `NODE_ENV=development` and a `MONGODB_URI` targeting `doin_dev`. It validates the connection and fixtures, rejects user ID, email, and username conflicts, and inserts missing users, events, and connection requests while preserving existing records. Coordinate access before seeding shared development data. Normal Express startup leaves existing data in place.
 
+## Production HTTP security (#267)
+
+Run `npm --prefix back-end test -- --grep 'Production HTTP security'` for the production limit, proxy trust, security header, and session cookie regressions. The suite uses the actual production app configuration, a controlled clock, loopback HTTP requests, and stubbed persistence. It needs no MongoDB connection.
+
+### DigitalOcean verification (#267)
+
+After teammate review and deployment, run these checks against the approved public HTTPS origin.
+
+1. Set `APP_LISTEN_HOST=127.0.0.1` in the private production environment loaded by the Doin systemd service before starting the release. On the Droplet, run `sudo ss -ltnp 'sport = :5000'` and confirm Express listens only on `127.0.0.1:5000`. Run `sudo nginx -t` and confirm the active HTTPS location uses that upstream, replaces forwarding headers, and passes the backend's JSON errors through. [Nginx reverse proxy settings](../docs/authentication-conventions.md#nginx-reverse-proxy)
+2. From an external client, set `origin` to the deployed `https://` origin with no trailing slash. Run `curl -sSI "http://${origin#https://}/"` and confirm it redirects to HTTPS. Confirm `curl --connect-timeout 3 --max-time 5 "http://${origin#https://}:5000/api/health"` cannot connect. Run `curl -fSs -D - "$origin/api/health"` and confirm HTTP 200 and `{"status":"ok"}` over trusted TLS. Run `curl -fSs -D - -o /dev/null "$origin/static/images/event-default.svg"` and `curl -fSs -D - -o /dev/null -H 'Accept: text/html' "$origin/login"`. Confirm the expected content types, CSP, `nosniff`, `no-referrer`, `DENY`, and absence of `X-Powered-By`.
+3. In a clean browser session, use an approved disposable account to check registration, normal login and profile restoration after reload. In browser storage tools check the `__Host-doin_session` cookie's `Secure`, `HttpOnly`, `SameSite=Strict`, and `Path=/` attributes without copying its value. Render an external HTTPS image, upload and save a local profile image, and verify event artwork and the attendance bar. Reload a signed-in event deep link and use the in-app back control. Check the browser console for CSP violations on these flows. Leave the disposable session signed in for the logout check.
+4. After the last login or registration request from the verification network has aged out for 15 minutes, run the commands below from that network. Use an address reserved for verification so exhausting its quotas does not affect other users behind the same public address. The empty JSON requests exercise validation without creating accounts or sessions. The expected results are 20 login responses with HTTP 400 then a 429, and independently 10 registration responses with HTTP 400 then a 429.
+
+   ```bash
+   probe_auth() {
+     local endpoint=$1
+     shift
+     curl -sS "$@" "$origin/api/auth/$endpoint" \
+       -H "Origin: $origin" -H 'Content-Type: application/json' --data '{}'
+   }
+
+   for _ in {1..20}; do probe_auth login -o /dev/null -w '%{http_code}\n'; done
+   probe_auth login -i
+   for _ in {1..10}; do probe_auth register -o /dev/null -w '%{http_code}\n'; done
+   probe_auth register -i
+   ```
+
+5. On each 429, verify the JSON code `RATE_LIMITED`, the endpoint's `RateLimit-Policy` with a 900-second window, `RateLimit` with zero remaining, positive `Retry-After` in seconds, and `Cache-Control: no-store`. Before the window ends, run `probe_auth login -i` and `probe_auth register -i` from a second public client network and expect HTTP 400 with remaining quota. From the first network, run `curl -sSi "$origin/api/auth/login" -H 'Origin: https://untrusted.example' -H 'Content-Type: application/json' --data '{}'` and confirm HTTP 403 with `INVALID_ORIGIN`. In a separate signed-out browser profile on the first network, submit both auth forms with approved fixture details and confirm they show their respective rate-limit messages. Use the signed-in browser from step 3 to sign out while both quotas are exhausted. Confirm HTTP 204 and that a protected route prompts for sign-in after reload. After the `Retry-After` interval, confirm both probes return HTTP 400 again from the original network.
+
+#### Check forwarding through the active HTTPS location
+
+Use a credential-free health request from an approved external network with a known public egress IP. On the Droplet, generate a fresh marker for each run and copy it to the client shell for the probe below.
+
+```bash
+probe_marker=$(openssl rand -hex 16) && printf '%s\n' "$probe_marker"
+```
+
+On the Droplet, run this pipeline with `dumpcap`, `tshark`, and `python3` available. The raw packets go directly into a pipe. Keep the whole pipeline together so that only the six allowed headers reach the terminal. Output appears when the 30-second capture ends. [Dumpcap manual](https://www.wireshark.org/docs/man-pages/dumpcap.html) · [TShark manual](https://www.wireshark.org/docs/man-pages/tshark.html)
+
+```bash
+sudo dumpcap -q -i lo -a duration:30 \
+  -f 'dst host 127.0.0.1 and tcp dst port 5000' -w - |
+  tshark -n -r - -d tcp.port==5000,http \
+    -Y "http.request.uri == \"/api/health?proxy-check=${probe_marker:?Generate a fresh marker first}\"" \
+    -T json -e http.request.line |
+  python3 -c '
+import json
+import sys
+
+allowed = {"host", "x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-real-ip", "forwarded"}
+for packet in json.load(sys.stdin):
+    for line in packet["_source"]["layers"].get("http.request.line", []):
+        name, colon, value = line.partition(":")
+        if colon and name.lower() in allowed:
+            print(f"{name}: {json.dumps(value.strip())}")
+'
+```
+
+While the capture is running, paste the copied marker at the `read` prompt and send the request using the `origin` from step 2.
+
+```bash
+read -r -p 'Probe marker: ' probe_marker
+curl -q -fSs "$origin/api/health?proxy-check=${probe_marker:?Paste the probe marker first}" \
+  -H 'X-Forwarded-For: 192.0.2.1' -H 'X-Real-IP: 192.0.2.2' \
+  -H 'X-Forwarded-Proto: http' -H 'X-Forwarded-Host: example.invalid' \
+  -H 'Forwarded: for=192.0.2.1;proto=http;host=example.invalid'
+```
+
+Expect HTTP 200 and a matching capture with the five expected headers. An empty capture does not verify forwarding. On the upstream hop, `X-Forwarded-For` must contain only the known client egress IP, and `X-Real-IP` must match. `X-Forwarded-Proto` must be `https`, `X-Forwarded-Host` and `Host` must match the deployed host, and `Forwarded` must be absent. With the trusted loopback peer these are Express's inputs for `req.ip`, `req.protocol`, and `req.hostname`. Confirm client IP handling end to end with the independent quotas in step 5. Check public port 5000 over each active public address family.
+
 ## Final integration verification (#189)
 
 | Check | Verified result |

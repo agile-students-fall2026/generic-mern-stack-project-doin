@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 
@@ -29,6 +30,11 @@ export function validateConfig(env) {
   const port = Number(portValue);
   if (!/^\d+$/.test(portValue) || port > 65535) {
     throw new Error("PORT must be a decimal integer between 0 and 65535.");
+  }
+
+  const host = env.APP_LISTEN_HOST;
+  if (host !== undefined && !isIP(host)) {
+    throw new Error("APP_LISTEN_HOST must be an IPv4 or IPv6 address.");
   }
 
   const testDatabasePattern =
@@ -81,7 +87,7 @@ if (nodeEnv === "test" || env.TEST_MONGODB_URI) {
     }
   }
 
-  return { nodeEnv, port, mongoUri, jwtSecret, allowedOrigins };
+  return { nodeEnv, port, host, mongoUri, jwtSecret, allowedOrigins };
 }
 
 export function loadConfig() {

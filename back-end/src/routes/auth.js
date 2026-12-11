@@ -1,14 +1,25 @@
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { Router } from "express";
+import { json, Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import User from "../models/User.js";
 import { serializePublicUser } from "../shared/serializers.js";
 import { clearSessionCookie, issueSession, revokeSession } from "../shared/sessions.js";
 import { isValidEmail, isValidRegistrationPassword, normalizeEmail } from "../shared/validation.js";
 
-const router = Router();
 const derivePasswordHash = promisify(scrypt);
 const hashLength = 64;
+
+function authRateLimit(identifier, limit, message) {
+  return rateLimit({
+    identifier,
+    limit,
+    windowMs: 15 * 60 * 1000,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { error: { code: "RATE_LIMITED", message } },
+  });
+}
 
 function invalidInput(res, message) {
   return res.status(400).json({ error: { code: "VALIDATION_ERROR", message } });
@@ -21,7 +32,7 @@ function requireJson(req, res, next) {
   });
 }
 
-router.post("/register", requireJson, async (req, res) => {
+async function register(req, res) {
   const { name, email, password } = req.body ?? {};
   const trimmedName = typeof name === "string" ? name.trim() : "";
   const normalizedEmail = normalizeEmail(email);
@@ -54,9 +65,9 @@ router.post("/register", requireJson, async (req, res) => {
 
   await issueSession(req, res, user.id);
   return res.status(201).json(serializePublicUser(user));
-});
+}
 
-router.post("/login", requireJson, async (req, res) => {
+async function login(req, res) {
   const { email, password } = req.body ?? {};
   const normalizedEmail = normalizeEmail(email);
 
@@ -80,12 +91,24 @@ router.post("/login", requireJson, async (req, res) => {
 
   await issueSession(req, res, user.id);
   return res.json(serializePublicUser(user));
-});
+}
 
-router.post("/logout", async (req, res) => {
+async function logout(req, res) {
   await revokeSession(req);
   clearSessionCookie(req, res);
   return res.status(204).end();
-});
+}
 
-export default router;
+export function createAuthRouter(limitAuthentication) {
+  const router = Router();
+  const parseJson = json();
+  const registrationLimit = limitAuthentication
+    ? authRateLimit("register", 10, "Too many registration attempts. Please try again later.") : [];
+  const loginLimit = limitAuthentication
+    ? authRateLimit("login", 20, "Too many sign-in attempts. Please try again later.") : [];
+
+  router.post("/register", registrationLimit, parseJson, requireJson, register);
+  router.post("/login", loginLimit, parseJson, requireJson, login);
+  router.post("/logout", parseJson, logout);
+  return router;
+}

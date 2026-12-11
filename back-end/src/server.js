@@ -28,7 +28,7 @@ try {
 // Express 5 hands a failed bind to this callback as an error, so the
 // error is handled before anything logs a successful start. A failed
 // bind closes the database connection again on the way out.
-const server = createApp({ config }).listen(config.port, async (error) => {
+const server = createApp({ config }).listen({ port: config.port, host: config.host }, async (error) => {
   if (error) {
     console.error("Unable to start Doin:", error.message);
     await disconnectDatabase();

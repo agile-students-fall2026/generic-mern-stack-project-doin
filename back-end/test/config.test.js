@@ -16,6 +16,7 @@ describe("[Alpartun] Backend configuration", () => {
     expect(validateConfig(validEnv)).to.deep.equal({
       nodeEnv: "development",
       port: 5000,
+      host: undefined,
       mongoUri: developmentUri,
       jwtSecret: Buffer.from(jwtSecret, "hex"),
       allowedOrigins: [localOrigin, "https://doin.example.invalid"],
@@ -32,6 +33,18 @@ describe("[Alpartun] Backend configuration", () => {
     expect(() => validateConfig({ ...validEnv, NODE_ENV: "staging" })).to.throw("NODE_ENV");
     for (const PORT of ["", "-1", "65536", "12.5", "0x50", "1e3"]) {
       expect(() => validateConfig({ ...validEnv, PORT })).to.throw("PORT");
+    }
+  });
+
+  it("accepts explicit IPv4 and IPv6 listening addresses", () => {
+    for (const host of ["127.0.0.1", "0.0.0.0", "::1", "::"]) {
+      expect(validateConfig({ ...validEnv, APP_LISTEN_HOST: host }).host).to.equal(host);
+    }
+  });
+
+  it("rejects invalid listening addresses", () => {
+    for (const APP_LISTEN_HOST of ["", "localhost", "127.0.0.1:5000", "https://127.0.0.1", "[::1]", "0.0.0.0/0", " 127.0.0.1"]) {
+      expect(() => validateConfig({ ...validEnv, APP_LISTEN_HOST })).to.throw("APP_LISTEN_HOST");
     }
   });
 
