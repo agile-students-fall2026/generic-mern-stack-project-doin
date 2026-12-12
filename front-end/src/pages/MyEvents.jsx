@@ -1,14 +1,14 @@
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import ConfirmationDialog from "../Components/ConfirmationDialog";
-import { cancelEventAction } from "../eventActions";
-import useSubmission from "../useSubmission";
-import useToast from "../useToast";
-import Icon from "../Components/Icon";
-import { useOrigin } from "../viewHistory";
 import EventCard from "../Components/EventCard";
 import EventsTabs from "../Components/EventsTabs";
+import Icon from "../Components/Icon";
+import { cancelEventAction } from "../eventActions";
 import "../styles/MyEvents.css";
+import useSubmission from "../useSubmission";
+import useToast from "../useToast";
+import { useOrigin } from "../viewHistory";
 
 export default function MyEvents({ events, currentUser, loading, refreshing, error, onChange }) {
   const origin = useOrigin();
@@ -40,6 +40,38 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
   const hostingEvents = events?.filter((event) => userId && event.organizerId === userId) ?? [];
   const hosting = activeTab === "hosting";
   const displayedEvents = hosting ? hostingEvents : joinedEvents;
+  const [now] = useState(() => new Date());
+
+  function isPastEvent(event) {
+    const formatter = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: event.timezone || "America/New_York",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+
+    const currentTime = formatter.format(now);
+    const eventEnd = `${event.date} ${event.endTime}`;
+
+    return eventEnd <= currentTime;
+  }
+
+  function compareEvents(a, b) {
+    return `${a.date} ${a.startTime}`.localeCompare(
+      `${b.date} ${b.startTime}`
+    );
+  }
+
+  const upcomingEvents = displayedEvents
+    .filter((event) => !isPastEvent(event))
+    .sort(compareEvents);
+
+  const pastEvents = displayedEvents
+    .filter(isPastEvent)
+    .sort((a, b) => compareEvents(b, a));
   const waiting = loading || (refreshing && displayedEvents.length === 0);
 
   return (
@@ -71,34 +103,47 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
         {error && <p role="alert" className="doin-field-error my-events-message">{error}</p>}
         {!waiting && !error && (
           displayedEvents.length > 0
-            ? displayedEvents.map((event) => (
-                <EventCard key={event.id} event={event} className="my-event-card" from={activeTab}>
-                  {hosting && (
-                    <>
-                      <Link
-                        className="doin-button doin-button--secondary my-event-edit-link"
-                        to={`/events/${encodeURIComponent(event.id)}/edit?from=hosting`}
-                        state={origin}
-                        aria-label={`Edit Event: ${event.title}`}
-                      >
-                        Edit Event
-                      </Link>
-                      <button type="button" className="doin-button doin-button--danger-outline"
-                        aria-label={`Cancel Event: ${event.title}`}
-                        onClick={(click) => {
-                          click.currentTarget.focus({ preventScroll: true });
-                          cancellation.setError("");
-                          setCancelTarget(event);
-                        }}>
-                        Cancel Event
-                      </button>
-                    </>
-                  )}
-                </EventCard>
-              ))
+            ? [
+              ["Upcoming events", upcomingEvents],
+              ["Past events", pastEvents],
+            ].map(([label, list]) => (
+              <div className="my-events-group" key={label}>
+                <h2 className="my-events-group-title">{label}</h2>
+                {list.length === 0 && (
+                  <p className="my-events-group-empty">
+                    No {label.toLowerCase()}.
+                  </p>
+                )}
+                {list.map((event) => (
+                  <EventCard key={event.id} event={event} className="my-event-card" from={activeTab}>
+                    {hosting && (
+                      <>
+                        <Link
+                          className="doin-button doin-button--secondary my-event-edit-link"
+                          to={`/events/${encodeURIComponent(event.id)}/edit?from=hosting`}
+                          state={origin}
+                          aria-label={`Edit Event: ${event.title}`}
+                        >
+                          Edit Event
+                        </Link>
+                        <button type="button" className="doin-button doin-button--danger-outline"
+                          aria-label={`Cancel Event: ${event.title}`}
+                          onClick={(click) => {
+                            click.currentTarget.focus({ preventScroll: true });
+                            cancellation.setError("");
+                            setCancelTarget(event);
+                          }}>
+                          Cancel Event
+                        </button>
+                      </>
+                    )}
+                  </EventCard>
+                ))}
+              </div>
+            ))
             : <p className="my-events-message" role="status">
-                {hosting ? "You haven't created any events yet." : "You haven't joined any events yet."}
-              </p>
+              {hosting ? "You haven't created any events yet." : "You haven't joined any events yet."}
+            </p>
         )}
       </section>
       <ConfirmationDialog action={action} pending={cancellation.pending} disabled={!stillHosting}
