@@ -1,17 +1,17 @@
 import { useId, useRef, useState } from "react";
 import { Link } from "react-router";
+import { getUserById, joinEvent, leaveEvent } from "../api";
 import Avatar from "../Components/Avatar";
 import BackButton from "../Components/BackButton";
 import ConfirmationDialog from "../Components/ConfirmationDialog";
 import EventArtwork from "../Components/EventArtwork";
 import Icon from "../Components/Icon";
-import "../styles/EventDetails.css";
-import { getUserById, joinEvent, leaveEvent } from "../api";
+import { cancelEventAction } from "../eventActions";
 import { formatEventDate, formatEventTimeRange, formatEventTimeZone } from "../eventFormat";
+import "../styles/EventDetails.css";
 import useApiData from "../useApiData";
 import useSubmission from "../useSubmission";
 import useToast from "../useToast";
-import { cancelEventAction } from "../eventActions";
 import { eventProfilePath, useOrigin, useViewState } from "../viewHistory";
 
 const eventActions = {
@@ -126,7 +126,9 @@ const EventDetails = (props) => {
       try {
         return await action.send(event.id, signal);
       } catch (error) {
-        if (!signal.aborted && (error.status === 404 || error.status === 409)) props.onConflict();
+        if (!signal.aborted) {
+          props.onConflict();
+        }
         throw error;
       }
     }, (updatedEvent) => {
@@ -184,6 +186,11 @@ const EventDetails = (props) => {
             <div className="event-participation-actions">
               {currentUser && !isHost && !cancelled && (
                 <div className="rsvp-actions">
+                  {isAttending && (
+                    <p className="rsvp-status" role="status">
+                      You are attending this event.
+                    </p>
+                  )}
                   <button
                     type="button"
                     className={`doin-button doin-button--${isAttending ? "secondary" : "primary"}`}
