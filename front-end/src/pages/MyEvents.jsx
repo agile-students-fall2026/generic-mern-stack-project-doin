@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import ConfirmationDialog from "../Components/ConfirmationDialog";
 import EventCard from "../Components/EventCard";
 import EventsTabs from "../Components/EventsTabs";
 import Icon from "../Components/Icon";
 import { cancelEventAction } from "../eventActions";
+import { eventTimestamp } from "../eventFormat";
 import "../styles/MyEvents.css";
 import useSubmission from "../useSubmission";
 import useToast from "../useToast";
@@ -40,30 +41,46 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
   const hostingEvents = events?.filter((event) => userId && event.organizerId === userId) ?? [];
   const hosting = activeTab === "hosting";
   const displayedEvents = hosting ? hostingEvents : joinedEvents;
-  const [now] = useState(() => new Date());
+  const [now, setNow] = useState(() => Date.now());
+
+useEffect(() => {
+  function updateClock() {
+    setNow(Date.now());
+  }
+
+  updateClock();
+
+  const interval = setInterval(updateClock, 1000);
+
+  window.addEventListener("focus", updateClock);
+  document.addEventListener("visibilitychange", updateClock);
+
+  return () => {
+    clearInterval(interval);
+    window.removeEventListener("focus", updateClock);
+    document.removeEventListener("visibilitychange", updateClock);
+  };
+}, [refreshing, activeTab]);
 
   function isPastEvent(event) {
-    const formatter = new Intl.DateTimeFormat("sv-SE", {
-      timeZone: event.timezone || "America/New_York",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
-
-    const currentTime = formatter.format(now);
-    const eventEnd = `${event.date} ${event.endTime}`;
-
-    return eventEnd <= currentTime;
-  }
+  return eventTimestamp(
+    event.date,
+    event.endTime,
+    event.timezone || "America/New_York"
+  ) <= now;
+}
 
   function compareEvents(a, b) {
-    return `${a.date} ${a.startTime}`.localeCompare(
-      `${b.date} ${b.startTime}`
-    );
-  }
+  return eventTimestamp(
+    a.date,
+    a.startTime,
+    a.timezone || "America/New_York"
+  ) - eventTimestamp(
+    b.date,
+    b.startTime,
+    b.timezone || "America/New_York"
+  );
+}
 
   const upcomingEvents = displayedEvents
     .filter((event) => !isPastEvent(event))
