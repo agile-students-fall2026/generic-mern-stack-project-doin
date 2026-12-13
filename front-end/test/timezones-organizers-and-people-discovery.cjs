@@ -542,6 +542,154 @@ await check("[Maurice] Failed relationship retrieval can be retried", async () =
 
   await button(owner, "Send connection request").waitFor();
 });
+  async function verifyFeedback(page, message) {
+  const notification = page.getByRole("region", {
+    name: "Notification"
+  });
+
+  await notification.getByText(message, {
+    exact: true
+  }).waitFor();
+
+  await button(notification, "Dismiss notification").click();
+
+  await notification.waitFor({ state: "hidden" });
+}
+
+await check("[Maurice] All connection actions display success feedback", async () => {
+  await visit(owner, "/discover/user-taylor", "Taylor Brooks");
+
+  // Send
+  await button(owner, "Send connection request").click();
+  await verifyFeedback(owner, "Connection request sent.");
+  await button(owner, "Cancel request").waitFor();
+
+  // Cancel
+  await button(owner, "Cancel request").click();
+  await verifyFeedback(owner, "Connection request cancelled.");
+  await button(owner, "Send connection request").waitFor();
+
+  // Send again
+  await button(owner, "Send connection request").click();
+  await verifyFeedback(owner, "Connection request sent.");
+  await button(owner, "Cancel request").waitFor();
+
+  // Decline from the recipient's Connections page
+  await visit(peer, "/connections", "Connections");
+
+  const incoming = peer.locator(".connection-request").filter({
+    has: person(peer, "Alex Morgan")
+  });
+
+  await button(incoming, "Decline").click();
+  await verifyFeedback(peer, "Connection request declined.");
+  await incoming.waitFor({ state: "detached" });
+
+  // Send again
+  await visit(owner, "/discover/user-taylor", "Taylor Brooks");
+  await button(owner, "Send connection request").click();
+  await verifyFeedback(owner, "Connection request sent.");
+  await button(owner, "Cancel request").waitFor();
+
+  // Accept
+  await visit(peer, "/discover/user-alex", "Alex Morgan");
+  await button(peer, "Accept").click();
+  await verifyFeedback(peer, "Connection request accepted.");
+  await button(peer, "Disconnect").waitFor();
+
+  // Disconnect
+  await button(peer, "Disconnect").click();
+
+  const dialog = peer.getByRole("dialog");
+
+  await button(dialog, "Disconnect").click();
+  await verifyFeedback(peer, "Connection removed.");
+
+  await button(peer, "Send connection request").waitFor();
+});
+
+await check("[Maurice] Pending connection actions prevent repeat clicks and display errors", async () => {
+  await visit(owner, "/discover/user-taylor", "Taylor Brooks");
+
+  const send = button(owner, "Send connection request");
+  const pattern = "**/api/connections/requests";
+
+  await send.waitFor();
+
+  let attempts = 0;
+  let release;
+
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+
+  const failure = async (route) => {
+    attempts += 1;
+
+    await held;
+
+    await route.fulfill({
+      status: 503,
+      json: {
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "Please try again."
+        }
+      }
+    });
+  };
+
+  await owner.route(pattern, failure);
+
+  try {
+    await send.click();
+
+    await owner.getByText(
+      "Sending connection request.",
+      { exact: false }
+    ).or(
+      owner.getByText("Sending connection request…", {
+        exact: true
+      })
+    ).waitFor();
+
+    assert.equal(await send.isDisabled(), true);
+    assert.equal(await send.getAttribute("aria-busy"), "true");
+
+    // Attempt another click while the request is pending.
+    await send.evaluate((element) => element.click());
+
+    assert.equal(attempts, 1);
+
+    release();
+
+    await owner.getByRole("alert").filter({
+      hasText: "Please try again."
+    }).waitFor();
+
+    assert.equal(
+      await owner.getByRole("region", {
+        name: "Notification"
+      }).count(),
+      0
+    );
+  } finally {
+    release();
+    await owner.unroute(pattern, failure);
+  }
+
+  // Retry after the failed request.
+  await send.click();
+
+  await verifyFeedback(owner, "Connection request sent.");
+  await button(owner, "Cancel request").waitFor();
+
+  // Clean up.
+  await button(owner, "Cancel request").click();
+
+  await verifyFeedback(owner, "Connection request cancelled.");
+  await send.waitFor();
+});
 
 
 

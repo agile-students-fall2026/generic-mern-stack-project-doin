@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { Navigate, useLocation, useParams } from "react-router";
 import { getUserById } from "../api";
 import ConfirmationDialog from "../Components/ConfirmationDialog";
-import useToast from "../useToast";
 import Icon from "../Components/Icon";
 import BackButton from "../Components/BackButton";
 import normalizePerson from "../normalizePerson";
@@ -20,7 +19,7 @@ export default function PersonProfile({ currentUser, relationships, refreshKey, 
   const backLabel = eventOrigin ? "Event Details" : fromConnections ? "Connections" : "People";
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const fallbackFocus = useRef(null);
-  const showSuccess = useToast();
+  
 
   if (isOwnProfile) return <Navigate to="/profile" replace />;
 
@@ -36,7 +35,7 @@ export default function PersonProfile({ currentUser, relationships, refreshKey, 
   }
 
   const person = normalizePerson(personData.data, currentUser.interests);
-  const { data, loading, error, busy, actionError, pendingAction, disconnect, send, respond, refreshing , retry } = relationships;
+  const { data, loading, error, busy, actionError, pendingAction,pendingMessage, disconnect, send, respond, refreshing , retry } = relationships;
   const connected = data?.connectedUsers.some((user) => user.id === personId);
   const incoming = data?.incomingRequests.find((request) => request.senderId === personId);
   const outgoing = data?.outgoingRequests.find((request) => request.recipientId === personId);
@@ -44,6 +43,7 @@ export default function PersonProfile({ currentUser, relationships, refreshKey, 
   return (
     <PersonDetails person={person} onBack={onBack} backLabel={backLabel} backAriaLabel={`Back to ${backLabel}`} headingRef={fallbackFocus}>
       {!confirmDisconnect && actionError && <p role="alert">{actionError}</p>}
+      {!confirmDisconnect && pendingMessage && (<p role="status">{pendingMessage}</p>)}
       {(loading || refreshing) && !error && (
   <p role="status">Checking connection status...</p>
 )}
@@ -90,7 +90,7 @@ export default function PersonProfile({ currentUser, relationships, refreshKey, 
           if (await disconnect(personId)) {
             setConfirmDisconnect(false);
             personData.invalidate();
-            showSuccess("Connection removed.");
+            
           }
         }}
         onDismiss={() => setConfirmDisconnect(false)}
@@ -102,6 +102,10 @@ export default function PersonProfile({ currentUser, relationships, refreshKey, 
             type="button"
             className="doin-button doin-button--primary"
             disabled={busy}
+            aria-busy={
+              pendingAction?.id === incoming.id &&
+              pendingAction?.type === "accepted"
+            }
             onClick={async () => { if (await respond(incoming.id, "accepted")) personData.invalidate(); }}
           >
             Accept
@@ -110,6 +114,10 @@ export default function PersonProfile({ currentUser, relationships, refreshKey, 
             type="button"
             className="doin-button doin-button--secondary"
             disabled={busy}
+            aria-busy={
+            pendingAction?.id === incoming.id &&
+            pendingAction?.type === "declined"
+          }
             onClick={() => respond(incoming.id, "declined")}
           >
             Decline
@@ -121,7 +129,18 @@ export default function PersonProfile({ currentUser, relationships, refreshKey, 
           type="button"
           className={`doin-button doin-button--${outgoing ? "secondary" : "primary"}`}
           disabled={busy}
-          onClick={() => outgoing ? respond(outgoing.id, "cancelled") : send(personId)}
+          aria-busy={
+            outgoing
+              ? pendingAction?.id === outgoing.id &&
+                pendingAction?.type === "cancelled"
+              : pendingAction?.id === personId &&
+                pendingAction?.type === "send"
+          }
+          onClick={() =>
+            outgoing
+              ? respond(outgoing.id, "cancelled")
+              : send(personId)
+          }
         >
           {outgoing ? "Cancel request" : "Send connection request"}
         </button>
