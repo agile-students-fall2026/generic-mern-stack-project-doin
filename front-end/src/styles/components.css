@@ -167,7 +167,7 @@
   border-radius: 9px;
 }
 
-.doin-page--app .doin-button--danger-outline { border-color: #cc8790; }
+.doin-page--app .doin-button--danger-outline { border-color: var(--doin-danger); }
 
 .doin-page--app .doin-button--secondary { color: var(--doin-brand-ink); }
 
