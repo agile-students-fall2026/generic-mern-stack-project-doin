@@ -1,14 +1,14 @@
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import ConfirmationDialog from "../Components/ConfirmationDialog";
-import { cancelEventAction } from "../eventActions";
-import useSubmission from "../useSubmission";
-import useToast from "../useToast";
-import Icon from "../Components/Icon";
-import { useOrigin } from "../viewHistory";
 import EventCard from "../Components/EventCard";
 import EventsTabs from "../Components/EventsTabs";
+import Icon from "../Components/Icon";
+import { cancelEventAction } from "../eventActions";
 import "../styles/MyEvents.css";
+import useSubmission from "../useSubmission";
+import useToast from "../useToast";
+import { useOrigin } from "../viewHistory";
 
 export default function MyEvents({ events, currentUser, loading, refreshing, error, onChange }) {
   const origin = useOrigin();
@@ -26,7 +26,9 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
       try {
         return await action.send(cancelTarget.id, signal);
       } catch (error) {
-        if (!signal.aborted && [404, 409].includes(error.status)) onChange();
+        if (!signal.aborted) {
+          onChange();
+        }
         throw error;
       }
     }, () => {
@@ -72,33 +74,33 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
         {!waiting && !error && (
           displayedEvents.length > 0
             ? displayedEvents.map((event) => (
-                <EventCard key={event.id} event={event} className="my-event-card" from={activeTab}>
-                  {hosting && (
-                    <>
-                      <Link
-                        className="doin-button doin-button--secondary my-event-edit-link"
-                        to={`/events/${encodeURIComponent(event.id)}/edit?from=hosting`}
-                        state={origin}
-                        aria-label={`Edit Event: ${event.title}`}
-                      >
-                        Edit Event
-                      </Link>
-                      <button type="button" className="doin-button doin-button--danger-outline"
-                        aria-label={`Cancel Event: ${event.title}`}
-                        onClick={(click) => {
-                          click.currentTarget.focus({ preventScroll: true });
-                          cancellation.setError("");
-                          setCancelTarget(event);
-                        }}>
-                        Cancel Event
-                      </button>
-                    </>
-                  )}
-                </EventCard>
-              ))
+              <EventCard key={event.id} event={event} className="my-event-card" from={activeTab}>
+                {hosting && (
+                  <>
+                    <Link
+                      className="doin-button doin-button--secondary my-event-edit-link"
+                      to={`/events/${encodeURIComponent(event.id)}/edit?from=hosting`}
+                      state={origin}
+                      aria-label={`Edit Event: ${event.title}`}
+                    >
+                      Edit Event
+                    </Link>
+                    <button type="button" className="doin-button doin-button--danger-outline"
+                      aria-label={`Cancel Event: ${event.title}`}
+                      onClick={(click) => {
+                        click.currentTarget.focus({ preventScroll: true });
+                        cancellation.setError("");
+                        setCancelTarget(event);
+                      }}>
+                      Cancel Event
+                    </button>
+                  </>
+                )}
+              </EventCard>
+            ))
             : <p className="my-events-message" role="status">
-                {hosting ? "You haven't created any events yet." : "You haven't joined any events yet."}
-              </p>
+              {hosting ? "You haven't created any events yet." : "You haven't joined any events yet."}
+            </p>
         )}
       </section>
       <ConfirmationDialog action={action} pending={cancellation.pending} disabled={!stillHosting}
