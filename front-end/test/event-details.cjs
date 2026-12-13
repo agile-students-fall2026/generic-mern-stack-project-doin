@@ -417,6 +417,46 @@ async function main() {
       await api(guest.context, "DELETE", rsvp, 200, guest.user.id);
     });
 
+        await check("RSVP prevents duplicate submissions when the outcome is unknown", async () => {
+      await visit(attendee, route);
+      await button(attendee, "Join Event").click();
+
+      const prompt = dialog(attendee, "Confirm RSVP");
+      const rsvpPath = "**/api" + rsvp;
+      const eventPath = "**/api" + route;
+      let submissions = 0;
+
+      await attendee.route(rsvpPath, async (request) => {
+        submissions++;
+        const response = await request.fetch();
+        assert.equal(response.status(), 200);
+        await request.abort();
+      });
+
+      await attendee.route(eventPath, async (request) => {
+        await request.abort();
+      });
+
+      await button(prompt, "Confirm RSVP").click();
+      await button(prompt, "Retry status check").waitFor();
+
+      assert.equal(await button(prompt, "Confirm RSVP").isDisabled(), true);
+      assert.equal(submissions, 1);
+
+      await attendee.unroute(eventPath);
+
+      await button(prompt, "Retry status check").click();
+      await prompt.waitFor({ state: "hidden" });
+
+      await words(attendee, "You are attending this event.").waitFor();
+      await clearToast(attendee, "RSVP confirmed.");
+
+      assert.equal(submissions, 1);
+
+      await attendee.unroute(rsvpPath);
+      await api(guest.context, "DELETE", rsvp, 200, guest.user.id);
+    });
+
     await check("RSVP preserves the dialog when recovery fails", async () => {
       await visit(attendee, route);
       await button(attendee, "Join Event").click();
@@ -451,13 +491,28 @@ async function main() {
       ).waitFor();
 
       assert.equal(await heading(attendee, fixture.title).isVisible(), true);
-      assert.equal(await button(prompt, "Confirm RSVP").isEnabled(), true);
+      assert.equal(await button(prompt, "Confirm RSVP").isDisabled(), true);
+      assert.equal(await button(prompt, "Retry status check").isEnabled(), true);
+
+      await attendee.keyboard.press("Escape");
+      assert.equal(await prompt.isVisible(), true);
+
+      await button(prompt, "Retry status check").click();
+
+      await words(
+        prompt.getByRole("alert"),
+        "Recovery request failed."
+      ).waitFor();
+
+      assert.equal(await button(prompt, "Confirm RSVP").isDisabled(), true);
 
       await attendee.unroute(rsvpPath);
       await attendee.unroute(eventPath);
 
-      await attendee.keyboard.press("Escape");
+      await button(prompt, "Retry status check").click();
       await prompt.waitFor({ state: "hidden" });
+
+      assert.equal(await button(attendee, "Join Event").isEnabled(), true);
     });
 
     await check("a capacity conflict updates the open dialog and persists after dismissal", async () => {
@@ -564,6 +619,7 @@ async function main() {
     assert.deepEqual(failures, [
       [503, "/api/users/user-alex"],
       [503, "/api" + rsvp],
+      [503, "/api" + route],
       [503, "/api" + route],
       [409, "/api" + rsvp]
     ]);
