@@ -16,7 +16,7 @@ function loadPeople(query, signal) {
 
 const initialFilters = { search: "", selected: [], open: false };
 
-export default function DiscoverPeople({ refreshKey, userId, relationships }) {
+export default function DiscoverPeople({ refreshKey, userId, relationships,currentUserInterests = [] }) {
   const [{ search, selected, open }, update] = useViewState(initialFilters);
   const summary = useRef(null);
   const catalog = useInterestCatalog();
@@ -79,7 +79,7 @@ export default function DiscoverPeople({ refreshKey, userId, relationships }) {
           </div>
         )}
         {!waiting && !error && people.length === 0 && <p className="browse-message" role="status">No people found.</p>}
-        {!waiting && !error && people.map((person) => <PersonCard person={person} key={person.id} />)}
+        {!waiting && !error && people.map((person) => <PersonCard person={person} key={person.id} currentUserInterests={currentUserInterests} />)}
       </section>
     </main>
   );
