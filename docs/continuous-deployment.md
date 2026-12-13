@@ -1,14 +1,49 @@
-# Doin release management (#281 Part B)
+# Doin continuous deployment (#281)
 
-The release tools are dormant until the team completes [CI #271](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/271), [required checks #272](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/272), [readiness #279](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/279), and the [approved Compose cutover](../README.md#droplet-cutover). The Droplet pulls a tested image by registry digest and reuses the existing Compose project, loopback port, and host Nginx. The runtime env file remains on the Droplet at `/etc/doin/compose.env`.
+The [CD workflow](../.github/workflows/cd.yml) audits completed runs of the merged `CI` workflow (ID `452568100`). It defaults to audit only. Leave deployment inactive until [readiness PR #302](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/pull/302) is merged and verified and the team approves the [Compose cutover](../README.md#droplet-cutover). The Droplet pulls a tested image by registry digest and reuses the existing Compose project, loopback port, and host Nginx. The runtime env file remains on the Droplet at `/etc/doin/compose.env`.
+
+## GitHub configuration
+
+Set these repository Actions variables only as part of the approved setup.
+
+| Repository variable | Value |
+| --- | --- |
+| `DOIN_CD_ENABLED` | Leave unset or set to `false` for audit only. Set to the exact lowercase `true` to allow publishing and deployment after approval. |
+| `DOIN_DEPLOY_PLATFORM` | `linux/amd64` or `linux/arm64`, matching the Droplet. The publishing job uses a runner of the corresponding architecture. |
+| `DOIN_DEPLOY_HOST` | Droplet DNS hostname or IPv4 address. Use the same host in the pinned host-key entry. |
+| `DOIN_DEPLOY_PORT` | SSH port. Omit for `22`. |
+
+Create the `production` environment before activation. Restrict it to the `master` branch and require an authorized reviewer. Enable prevention of self-review and disable administrator bypass where available. Add the following **environment secrets** under `production`.
+
+| Environment secret | Value |
+| --- | --- |
+| `DOIN_DEPLOY_SSH_KEY` | Private key for the restricted `doin-deploy` account. |
+| `DOIN_DEPLOY_KNOWN_HOSTS` | Pinned `known_hosts` entry for the Droplet. Verify the key through an independent trusted channel. For a nondefault port use `[host]:port`. |
+
+Publishing uses the job's built-in `GITHUB_TOKEN` with `contents: read` and `packages: write`. Grant this repository Actions write access to the dedicated `ghcr.io/agile-students-fall2026/generic-mern-stack-project-doin` package. Review inherited and explicit write grants and protect changes to workflows that could obtain package write access. Audit and deploy have `contents: read` only. The Droplet pulls the package anonymously if public or uses its own root-managed read-only registry login. Keep Atlas, JWT, and other runtime settings exclusively on the Droplet. [GitHub environment protection](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) · [GHCR package access](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)
+
+## Audit-only verification and activation
+
+1. After the workflow reaches `master`, keep `DOIN_CD_ENABLED` unset or `false`. Observe the next successful `master` push. In the **Audit completed CI run** summary, match the run number and full SHA to the upstream CI run and confirm it says **Audit only**. **Publish exact CI revision** and **Deploy and verify production** should both show **Skipped**. Confirm no new image or production deployment was recorded.
+2. Observe an ineligible CI completion, such as a successful PR or feature-branch run. Confirm the audit reports it as ineligible and both later jobs are skipped. The audit checks the source workflow ID, repository, source event, branch, and successful conclusion before a tested source checkout can run.
+3. After #302 is merged and verified, complete the host setup and rehearsal below. Verify the current baseline and activation watermark, confirm SSH host pinning and the scoped account, and confirm GHCR access, production environment protection, and authorized runner connectivity. Then set `DOIN_CD_ENABLED` to `true` and observe a new eligible `master` run above the watermark.
+4. Match the successful deployment summary to the upstream CI run, full SHA, and published digest. The deploy job reports success only after the host sender exits zero following health and readiness verification. A failed publish skips deployment. SSH failure, a rejected release with successful restore, and a failed restore all prevent a success summary. Coordinate the first HTTPS and database-backed smoke with the #279 owner.
+
+### Rerun a release
+
+Inspect the host's release state first if a previous deployment may have reached the host. When it is safe to retry the same release, choose **Re-run all jobs** on the CD workflow run. Both publishing and deployment require an audit from the current CD workflow attempt. That audit checks eligibility and the current activation value, which must be exactly lowercase `true`. A partial rerun that reuses an earlier audit skips the privileged jobs, even if the earlier audit authorized publishing. The host still rejects a CI run number it has already promoted or superseded. [GitHub Actions reruns](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+
+## Emergency deactivation
+
+Set `DOIN_CD_ENABLED` to `false` and disable the **CD** workflow in GitHub Actions if an incident requires stopping new workflow runs. Cancel any pending or approval-waiting jobs. Check the status of jobs already running because they may have evaluated the switch earlier. Let an in-flight host transaction finish when safe. To block new SSH connections immediately, revoke the key on the Droplet and remove the environment secret. For any release that already started, inspect the host release state and run the recovery procedure below if needed. Disabling CD leaves the running app and its host-side configuration in place. Before reactivation, confirm the verified release, watermark, host access, and environment protection. [Disabling a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)
 
 ## Integration contract
 
-1. Trigger a separate workflow on completion of the named #271 workflow. Gate the release before granting registry write or SSH access. Run `deployment/ci-revision` with the approved numeric CI workflow ID against GitHub's workflow event. It outputs the upstream run number and head SHA for a successful, same-repository push to master. Treat ineligible events as skipped releases. Keep master protected from force-pushes. Use one stable CI workflow ID and run-number series. Coordinate a sequence migration before replacing that workflow. [GitHub workflow run event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
+1. CD subscribes to `workflow_run` completions for `CI`. The audit runs `deployment/ci-revision` with ID `452568100`. A successful, same-repository push to `master` yields the upstream run number and `head_sha`. Keep `master` protected from force-pushes. Use one stable CI workflow ID and run-number series. Coordinate a sequence migration before replacing that workflow. [GitHub workflow run event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
 2. #271 must run on master pushes. #272 must execute frontend lint, the production frontend build, frontend Node tests, and backend unit tests on that exact revision. Fail the upstream workflow if any required check fails or fails to run. Upstream CI uses isolated inputs and no production credentials. Keep a dry-run audit of the upstream run ID and SHA when testing the integration.
-3. Keep the release tools from the protected release workflow in a separate checkout. Check out the returned SHA explicitly in the build directory. From that directory invoke the trusted copy of `deployment/ci-image` with Bash, the approved workflow ID and `linux/amd64` or `linux/arm64`, as appropriate for the Droplet. It rechecks the CI event and checkout, builds the Git archive of the exact commit with the existing Dockerfile, and publishes the SHA tag to `ghcr.io/agile-students-fall2026/generic-mern-stack-project-doin`. Its stdout is the upstream run number, SHA, and immutable manifest digest. The host checks image labels for the revision, CI run number, and SHA-256 of the exact `compose.yaml` bytes. Give only the trusted publishing job package write access. Log in to GHCR for that job after the release gate using an appropriately scoped workflow token. [GitHub Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) · [Docker build metadata](https://docs.docker.com/reference/cli/docker/buildx/build/#metadata-file)
+3. CD checks out tools at the trusted workflow commit (`github.workflow_sha`) in `release-tools` and the audited source at the exact CI SHA in `tested-source`. Publishing invokes the trusted `deployment/ci-image` from the source checkout. It rechecks the event and checkout, builds the exact commit archive, and returns the immutable manifest digest. The workflow checks the build's run number and SHA against the audit before passing the digest onward. The host checks image labels for the revision, run number, and SHA-256 of `compose.yaml`. The workflow uses no upstream artifacts or caches. [GitHub Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) · [Docker build metadata](https://docs.docker.com/reference/cli/docker/buildx/build/#metadata-file)
 4. #279 must preserve `GET /api/health` with HTTP 200 and JSON status "ok". Agree with the #279 owner on `GET /api/ready` with HTTP 200 and JSON status "ready" only when a bounded MongoDB check succeeds. An unavailable dependency must return non-200 without internal details. These paths are checked independently on host loopback without redirects, credentials, or forwarding headers. Confirm the readiness contract before installing the release manager. Coordinate the HTTPS and database-backed release smoke from #279 with the team.
-5. Use one production concurrency group with cancellation of in-flight deployments disabled. The host acquires a lock and rejects concurrent requests or run numbers at or below the adopted watermark or highest successful deployment, whichever is higher. Send only the verified output of the successful image build. Write the key and the independently verified `known_hosts` line to private temporary files only in the protected deploy job. Invoke `deployment/send-release` with Bash, passing the hostname, port, key file, known-hosts file, and the three fields from the build. A completed SSH command with exit 0 indicates the requested release is verified. On a nonzero exit or uncertain SSH outcome, inspect the host's release state before retrying. [GitHub Actions concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+5. The deploy job serializes SSH releases in `doin-production` with in-flight cancellation disabled. GitHub may supersede pending jobs. The host lock and freshness floor also prevent overlap and stale deployment. The `production` job writes the SSH values to private temporary files, invokes `deployment/send-release` with the validated metadata, and cleans up the files on exit. On a nonzero exit or uncertain SSH outcome, inspect the host state before retrying. [GitHub Actions concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 
 ## Host setup after approval
 
@@ -41,7 +76,7 @@ doin-deploy ALL=(root) NOPASSWD: /usr/local/sbin/doin-release ""
 
 Verify the Droplet's SSH host public key fingerprint through an independently trusted channel such as the DigitalOcean console. Store the corresponding `known_hosts` entry for the exact hostname and port in the protected deployment environment. Use the bracketed host-and-port spelling for a nondefault port. The sender requires a matching pinned key and disables automatic trust updates and alternate known-host databases. Test a wrong key, a disallowed command, and a permitted release on the isolated rehearsal host before activation. [SSH host verification](https://man.openbsd.org/ssh_config#StrictHostKeyChecking)
 
-Activate the separate release workflow only after the team approves the CI and readiness integration, the host passes Part A's cutover checks, and a disposable rehearsal proves both promotion and rollback. Have the #279 owner run the approved HTTPS smoke after the first release. If it fails, use the operator rollback below and repeat the smoke. Keep automated release checks on loopback and use approved smoke accounts through HTTPS.
+Keep automated release checks on loopback and use approved smoke accounts through HTTPS. If the approved smoke fails, use the operator rollback below and repeat the smoke.
 
 ## Recovery and capacity
 
@@ -54,5 +89,6 @@ Plan for a brief interruption on the single published port. The Droplet does no 
 Local release-manager checks can be run with:
 
 ~~~bash
+actionlint .github/workflows/ci.yml .github/workflows/cd.yml
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deployment -p 'test_*.py'
 ~~~
