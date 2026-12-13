@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Link } from "react-router";
-import { getUserById, joinEvent, leaveEvent } from "../api";
+import { getEvent, getUserById, joinEvent, leaveEvent } from "../api";
 import Avatar from "../Components/Avatar";
 import BackButton from "../Components/BackButton";
 import ConfirmationDialog from "../Components/ConfirmationDialog";
@@ -126,171 +126,207 @@ const EventDetails = (props) => {
       try {
         return await action.send(event.id, signal);
       } catch (error) {
-        if (!signal.aborted) {
-          props.onConflict();
+        if (signal.aborted) {
+          throw error;
         }
+
+        let updatedEvent;
+
+        try {
+          updatedEvent = await getEvent(event.id, signal);
+        } catch {
+          throw error;
+        }
+
+        if (signal.aborted) {
+          throw error;
+        }
+
+        const hasJoined = updatedEvent.attendeeIds.includes(currentUser.id);
+
+        if (updatedEvent.status === "active") {
+          if (confirmation === "join" && hasJoined) {
+            return updatedEvent;
+          }
+
+          if (confirmation === "leave" && !hasJoined) {
+            return updatedEvent;
+          }
+        }
+
+        if (confirmation === "cancel" &&
+          updatedEvent.status === "cancelled") {
+          return updatedEvent;
+        }
+
+        props.onEventChange(updatedEvent);
         throw error;
       }
     }, (updatedEvent) => {
       setConfirmation("");
       showSuccess(action.success);
-      if (confirmation === "cancel") props.onCanceled();
-      else props.onEventChange(updatedEvent);
+
+      if (confirmation === "cancel") {
+        props.onCanceled();
+      } else {
+        props.onEventChange(updatedEvent);
+      }
     });
   }
 
-  return (
-    <main className="event-details doin-page doin-page--app">
-      <BackButton onClick={onBack} ariaLabel={`Back to ${props.backLabel}`} label={props.backLabel} />
 
-      <article className={`event-details-card${event.title.length > 60 ? " event-details-long" : ""}`}>
-        <EventArtwork className="event-details-image" src={event.imageUrl} />
+return (
+  <main className="event-details doin-page doin-page--app">
+    <BackButton onClick={onBack} ariaLabel={`Back to ${props.backLabel}`} label={props.backLabel} />
 
-        <div className="event-details-content">
-          <header className="event-details-header">
-            <div className="event-detail-title">
-              <h1 className="doin-page-title" ref={headingRef} tabIndex={-1}>{event.title}</h1>
-              <span className="event-card-category">{event.category}</span>
+    <article className={`event-details-card${event.title.length > 60 ? " event-details-long" : ""}`}>
+      <EventArtwork className="event-details-image" src={event.imageUrl} />
+
+      <div className="event-details-content">
+        <header className="event-details-header">
+          <div className="event-detail-title">
+            <h1 className="doin-page-title" ref={headingRef} tabIndex={-1}>{event.title}</h1>
+            <span className="event-card-category">{event.category}</span>
+          </div>
+          <div className="event-organizer">
+            {isHost ? (
+              <div className="event-organizer-identity">{organizerIdentity}</div>
+            ) : (
+              <Link to={eventProfilePath(event.organizerId, event.id, props.editSearch)}
+                state={origin} className="event-organizer-identity event-organizer-link">
+                {organizerIdentity}
+              </Link>
+            )}
+            {isHost && <span className="event-hosted-state">Hosted by you</span>}
+          </div>
+        </header>
+
+        {cancelled && <p role="status" className="event-cancelled">This event was canceled.</p>}
+        <EventInformation event={event} />
+
+        <section className="event-section event-attendance">
+          <h2>Who's going?</h2>
+          <div className="attendee-summary">
+            <p className="attendee-count">{attendeeIds.length}/{event.capacity} attending</p>
+            <p className="spots-remaining">{cancelled ? "RSVP closed" : spots}</p>
+            <div className="attendee-progress" aria-hidden="true">
+              <div
+                className="attendee-progress-fill"
+                style={{
+                  width: `${event.capacity > 0 ? Math.min(100, (attendeeIds.length / event.capacity) * 100) : 0}%`,
+                }}
+              />
             </div>
-            <div className="event-organizer">
-              {isHost ? (
-                <div className="event-organizer-identity">{organizerIdentity}</div>
-              ) : (
-                <Link to={eventProfilePath(event.organizerId, event.id, props.editSearch)}
-                  state={origin} className="event-organizer-identity event-organizer-link">
-                  {organizerIdentity}
-                </Link>
-              )}
-              {isHost && <span className="event-hosted-state">Hosted by you</span>}
-            </div>
-          </header>
+          </div>
 
-          {cancelled && <p role="status" className="event-cancelled">This event was canceled.</p>}
-          <EventInformation event={event} />
-
-          <section className="event-section event-attendance">
-            <h2>Who's going?</h2>
-            <div className="attendee-summary">
-              <p className="attendee-count">{attendeeIds.length}/{event.capacity} attending</p>
-              <p className="spots-remaining">{cancelled ? "RSVP closed" : spots}</p>
-              <div className="attendee-progress" aria-hidden="true">
-                <div
-                  className="attendee-progress-fill"
-                  style={{
-                    width: `${event.capacity > 0 ? Math.min(100, (attendeeIds.length / event.capacity) * 100) : 0}%`,
-                  }}
-                />
-              </div>
-            </div>
-
-            <div className="event-participation-actions">
-              {currentUser && !isHost && !cancelled && (
-                <div className="rsvp-actions">
-                  {isAttending && (
-                    <p className="rsvp-status" role="status">
-                      You are attending this event.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    className={`doin-button doin-button--${isAttending ? "secondary" : "primary"}`}
-                    disabled={!isAttending && isFull}
-                    onClick={(event) => openConfirmation(event, isAttending ? "leave" : "join")}
-                  >
-                    {isAttending ? "Leave Event" : isFull ? "Event Full" : "Join Event"}
-                  </button>
-                </div>
-              )}
-
-            </div>
-            <button
-              type="button"
-              className="attendee-toggle"
-              onClick={() => updateView({ showAttendees: !showAttendees })}
-              aria-expanded={showAttendees}
-              aria-label={showAttendees ? "Hide Attendees" : "Show Attendees"}
-              aria-controls={attendeeListId}
-            >
-              <Icon name="down" /> Attendees <span>({attendeeIds.length})</span>
-            </button>
-            <div className="attendee-list" id={attendeeListId} hidden={!showAttendees}>
-              {showAttendees && (
-                <>
-                  {(attendees.loading || attendees.invalidated) && <p role="status">Loading attendees...</p>}
-                  {!attendees.invalidated && (attendees.error || attendees.data?.partial) && (
-                    <>
-                      <p className="doin-field-error" role="alert">
-                        {attendees.error || "Some attendee profiles could not be loaded."}
-                      </p>
-                      <button type="button" className="doin-button doin-button--secondary" onClick={attendees.invalidate}>
-                        Retry attendee profiles
-                      </button>
-                    </>
-                  )}
-                  {attendeeIds.length === 0 && <p>No attendees yet.</p>}
-                  {attendees.data?.users.length > 0 && (
-                    <ul>
-                      {attendees.data.users.map((user) => (
-                        <li className="attendee" key={user.id}>
-                          {user.id === currentUser.id ? (
-                            <div className="attendee-row attendee-self">
-                              <Avatar src={user.imageUrl} className="attendee-image" />
-                              <strong>{user.name}</strong>
-                              <span className="attendee-you">You</span>
-                            </div>
-                          ) : (
-                            <Link className="attendee-row" state={origin}
-                              to={eventProfilePath(user.id, event.id, props.editSearch)}
-                              aria-label={`View ${user.name}'s profile`}>
-                              <Avatar src={user.imageUrl} className="attendee-image" />
-                              <strong>{user.name}</strong>
-                              <Icon name="next" />
-                            </Link>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </>
-              )}
-            </div>
-          </section>
-
-          {props.canManage && (
-            <section className="event-section event-section--plain">
-              <h2>Manage event</h2>
-              <div className="event-management-actions">
-                <Link className="doin-button doin-button--secondary" to={{ pathname: "edit", search: props.editSearch }} state={origin}><Icon name="edit" /> Edit Event</Link>
+          <div className="event-participation-actions">
+            {currentUser && !isHost && !cancelled && (
+              <div className="rsvp-actions">
+                {isAttending && (
+                  <p className="rsvp-status" role="status">
+                    You are attending this event.
+                  </p>
+                )}
                 <button
                   type="button"
-                  className="doin-button doin-button--danger-outline"
-                  onClick={(event) => openConfirmation(event, "cancel")}
+                  className={`doin-button doin-button--${isAttending ? "secondary" : "primary"}`}
+                  disabled={!isAttending && isFull}
+                  onClick={(event) => openConfirmation(event, isAttending ? "leave" : "join")}
                 >
-                  Cancel Event
+                  {isAttending ? "Leave Event" : isFull ? "Event Full" : "Join Event"}
                 </button>
               </div>
-            </section>
-          )}
+            )}
 
+          </div>
+          <button
+            type="button"
+            className="attendee-toggle"
+            onClick={() => updateView({ showAttendees: !showAttendees })}
+            aria-expanded={showAttendees}
+            aria-label={showAttendees ? "Hide Attendees" : "Show Attendees"}
+            aria-controls={attendeeListId}
+          >
+            <Icon name="down" /> Attendees <span>({attendeeIds.length})</span>
+          </button>
+          <div className="attendee-list" id={attendeeListId} hidden={!showAttendees}>
+            {showAttendees && (
+              <>
+                {(attendees.loading || attendees.invalidated) && <p role="status">Loading attendees...</p>}
+                {!attendees.invalidated && (attendees.error || attendees.data?.partial) && (
+                  <>
+                    <p className="doin-field-error" role="alert">
+                      {attendees.error || "Some attendee profiles could not be loaded."}
+                    </p>
+                    <button type="button" className="doin-button doin-button--secondary" onClick={attendees.invalidate}>
+                      Retry attendee profiles
+                    </button>
+                  </>
+                )}
+                {attendeeIds.length === 0 && <p>No attendees yet.</p>}
+                {attendees.data?.users.length > 0 && (
+                  <ul>
+                    {attendees.data.users.map((user) => (
+                      <li className="attendee" key={user.id}>
+                        {user.id === currentUser.id ? (
+                          <div className="attendee-row attendee-self">
+                            <Avatar src={user.imageUrl} className="attendee-image" />
+                            <strong>{user.name}</strong>
+                            <span className="attendee-you">You</span>
+                          </div>
+                        ) : (
+                          <Link className="attendee-row" state={origin}
+                            to={eventProfilePath(user.id, event.id, props.editSearch)}
+                            aria-label={`View ${user.name}'s profile`}>
+                            <Avatar src={user.imageUrl} className="attendee-image" />
+                            <strong>{user.name}</strong>
+                            <Icon name="next" />
+                          </Link>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </div>
+        </section>
+
+        {props.canManage && (
           <section className="event-section event-section--plain">
-            <h2>About this event</h2>
-            <p className="event-description">{event.description}</p>
+            <h2>Manage event</h2>
+            <div className="event-management-actions">
+              <Link className="doin-button doin-button--secondary" to={{ pathname: "edit", search: props.editSearch }} state={origin}><Icon name="edit" /> Edit Event</Link>
+              <button
+                type="button"
+                className="doin-button doin-button--danger-outline"
+                onClick={(event) => openConfirmation(event, "cancel")}
+              >
+                Cancel Event
+              </button>
+            </div>
           </section>
+        )}
 
-          {!action && error && <p className="doin-field-error" role="alert">{error}</p>}
-          <ConfirmationDialog
-            action={action && { ...action, description: action.description ?? descriptions[confirmation] }}
-            pending={pending}
-            disabled={actionDisabled}
-            error={error || unavailable}
-            onConfirm={submitAction}
-            onDismiss={() => setConfirmation("")}
-            fallbackFocusRef={headingRef}
-          />
-        </div>
-      </article>
-    </main>
-  );
+        <section className="event-section event-section--plain">
+          <h2>About this event</h2>
+          <p className="event-description">{event.description}</p>
+        </section>
+
+        {!action && error && <p className="doin-field-error" role="alert">{error}</p>}
+        <ConfirmationDialog
+          action={action && { ...action, description: action.description ?? descriptions[confirmation] }}
+          pending={pending}
+          disabled={actionDisabled}
+          error={unavailable || error}
+          onConfirm={submitAction}
+          onDismiss={() => setConfirmation("")}
+          fallbackFocusRef={headingRef}
+        />
+      </div>
+    </article>
+  </main>
+);
 };
 
 export default EventDetails;
