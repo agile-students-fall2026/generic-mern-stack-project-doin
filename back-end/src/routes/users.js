@@ -96,8 +96,29 @@ router.get("/", requireAuth, async (req, res) => {
     ];
   }
   if (selected.length > 0) filter.interests = { $all: selected };
-  const people = await User.find(filter);
-  return res.json(people.map((user) => serializePublicUser(user.toJSON())));
+  
+const people = await User.find(filter);
+const myInterests = new Set(req.currentUser.interests ?? []);
+
+const rankedPeople = people.map((user) => {
+  const person = serializePublicUser(user.toJSON());
+
+  const sharedCount = [...new Set(person.interests ?? [])]
+    .filter((interest) => myInterests.has(interest)).length;
+
+  return { person, sharedCount };
+});
+
+rankedPeople.sort((a, b) => {
+  if (a.sharedCount !== b.sharedCount) {
+    return b.sharedCount - a.sharedCount;
+  }
+
+  return a.person.id.localeCompare(b.person.id);
+});
+
+return res.json(rankedPeople.map((entry) => entry.person));
+
 });
 
 // The profile statistics count connections and events from the
