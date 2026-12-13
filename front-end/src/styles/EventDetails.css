@@ -202,3 +202,10 @@
   .event-details-long .doin-page-title { font-size: 1.5rem; }
   .event-details-long .event-card-category { justify-self: start; margin-top: 0; }
 }
+
+.rsvp-status {
+  color: var(--doin-success);
+  font-size: .8125rem;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
