@@ -58,6 +58,23 @@ async function setUpPage(browser, errors, userId, timezoneId, zoneOverride) {
   const page = await context.newPage();
   page.setDefaultTimeout(6500);
   page.on("pageerror", (error) => errors.push(error.message));
+
+page.on("console", (message) => {
+  if (message.type() === "error") {
+    console.log("CONSOLE ERROR:", message.text());
+  }
+});
+
+page.on("requestfailed", (request) => {
+  console.log("REQUEST FAILED:", request.url(),
+    request.failure()?.errorText);
+});
+
+page.on("response", (response) => {
+  if (response.status() >= 400) {
+    console.log("HTTP ERROR:", response.status(), response.url());
+  }
+});
   await page.addInitScript(({ appOrigin, zoneOverride }) => {
     if (location.origin !== appOrigin) return;
     if (zoneOverride) {
@@ -289,6 +306,67 @@ async function main() {
     await api(owner.request, "PATCH", "/connections/requests/" + accepted.id, 200, "user-alex", { status: "accepted" });
     const request = await api(owner.request, "POST", "/connections/requests", 201, "user-taylor", toAlex);
     await api(owner.request, "POST", "/connections/requests", 201, "user-alex", { recipientId: "user-priya" });
+
+
+await check("[Maurice] Shared interests display accurately on mobile", async () => {
+  await visit(owner, "/discover", "Discover People");
+
+  const taylor = person(results(owner), "Taylor Brooks");
+  const priya = person(results(owner), "Priya Patel");
+
+  await taylor.waitFor();
+  await priya.waitFor();
+
+  // Alex and Taylor both have Hiking.
+  assert.deepEqual(
+    await taylor.locator(".shared-interest").allTextContents(),
+    ["Hiking"]
+  );
+
+  // Taylor's remaining interests should stay visible.
+  assert.equal(
+    await taylor.locator(".other-interests").innerText(),
+    "Music · Games"
+  );
+
+  // Alex and Priya have no shared interests.
+  assert.equal(
+    await priya.locator(".shared-interest").count(),
+    0
+  );
+
+  assert.equal(
+    await priya.locator(".no-shared-interests").innerText(),
+    "No shared interests"
+  );
+
+  assert.equal(
+    await priya.locator(".other-interests").innerText(),
+    "Study · Food"
+  );
+
+  // Verify card readability at different mobile widths.
+  try {
+    for (const width of [320, 393]) {
+      await owner.setViewportSize({ width, height: 852 });
+
+      for (const card of [taylor, priya]) {
+        assert(await card.isVisible());
+
+        const fits = await card.evaluate((element) =>
+          element.scrollWidth <= element.clientWidth
+        );
+
+        assert(fits, "PersonCard should not overflow");
+      }
+
+      await capture(owner, "shared-interests");
+    }
+  } finally {
+    await owner.setViewportSize({ width: 393, height: 852 });
+  }
+});
+
 
     await check("Discover excludes accepted connections in the list, search, and interest filters while retaining pending profiles", async () => {
       await visit(owner, "/discover", "Discover People");
