@@ -89,7 +89,8 @@ def denied(call, allowed):
 
 
 def check_privacy(ref):
-    denied(lambda: req("https://api.github.com/orgs/agile-students-fall2026/packages/container/generic-mern-stack-project-doin"), (404,))
+    # The REST Packages endpoint requires authorization even for metadata queries.
+    denied(lambda: req("https://github.com/orgs/agile-students-fall2026/packages/container/generic-mern-stack-project-doin"), (404,))
     denied(lambda: manifest(ref, registry_token(False)), (401, 403, 404))
 
 
