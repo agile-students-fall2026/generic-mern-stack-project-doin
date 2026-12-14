@@ -57,7 +57,10 @@ async function setUpPage(browser, errors, userId, timezoneId, zoneOverride) {
   await context.route("https://picsum.photos/**", (route) => route.abort());
   const page = await context.newPage();
   page.setDefaultTimeout(6500);
-  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("pageerror", (error) => {
+  errors.push(error.message);
+  console.log("PAGE ERROR:", error.stack);
+});
 
 page.on("console", (message) => {
   if (message.type() === "error") {
@@ -471,6 +474,278 @@ await check("[Maurice] Shared interests display accurately on mobile", async () 
       await visit(peer, "/discover", "Discover People");
       await person(results(peer), "Alex Morgan").waitFor();
     });
+
+await check("[Maurice] Recovers when a successful connection response is lost", async () => {
+  await visit(owner, "/discover/user-taylor", "Taylor Brooks");
+
+  const send = button(owner, "Send connection request");
+  const pattern = "**/api/connections/requests";
+
+  await send.waitFor();
+
+  const loseResponse = async (route) => {
+    const response = await route.fetch();
+
+    assert.equal(response.status(), 201);
+
+    await route.abort("failed");
+  };
+
+  await owner.route(pattern, loseResponse);
+
+  try {
+    await send.click();
+
+    await button(owner, "Cancel request").waitFor();
+
+    const pending = await api(
+      owner.request,
+      "GET",
+      "/users/user-alex/connection-requests",
+      200,
+      "user-alex"
+    );
+
+    const matching = pending.filter(
+      (request) => request.recipientId === "user-taylor"
+    );
+
+    assert.equal(matching.length, 1);
+    assert.equal(matching[0].status, "pending");
+  } finally {
+    await owner.unroute(pattern, loseResponse);
+  }
+
+  await button(owner, "Cancel request").click();
+  await send.waitFor();
+});
+  
+await check("[Maurice] Recovers from concurrent reverse-direction requests", async () => {
+  await visit(owner, "/discover/user-taylor", "Taylor Brooks");
+
+  const send = button(owner, "Send connection request");
+  const pattern = "**/api/connections/requests";
+
+  await send.waitFor();
+
+  let attempts = 0;
+
+  const concurrentRequest = async (route) => {
+    attempts += 1;
+
+    await api(
+      peer.request,
+      "POST",
+      "/connections/requests",
+      201,
+      "user-taylor",
+      { recipientId: "user-alex" }
+    );
+
+    await route.continue();
+  };
+
+  await owner.route(pattern, concurrentRequest);
+
+  try {
+    await action(
+      owner,
+      "POST",
+      "/connections/requests",
+      409,
+      () => send.click()
+    );
+
+    await button(owner, "Accept").waitFor();
+    await button(owner, "Decline").waitFor();
+
+    assert.equal(attempts, 1);
+
+    const pending = await api(
+      owner.request,
+      "GET",
+      "/users/user-alex/connection-requests",
+      200,
+      "user-alex"
+    );
+
+    const matching = pending.filter((request) =>
+      request.senderId === "user-taylor" ||
+      request.recipientId === "user-taylor"
+    );
+
+    assert.equal(matching.length, 1);
+    assert.equal(matching[0].senderId, "user-taylor");
+    assert.equal(matching[0].status, "pending");
+  } finally {
+    await owner.unroute(pattern, concurrentRequest);
+  }
+
+  await button(owner, "Decline").click();
+  await send.waitFor();
+});
+
+await check("[Maurice] Failed relationship retrieval can be retried", async () => {
+  const pattern = "**/api/users/user-alex/connections";
+
+  const failure = async (route) => {
+    await route.fulfill({
+      status: 503,
+      json: {
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "Could not load connections."
+        }
+      }
+    });
+  };
+
+  await owner.route(pattern, failure);
+
+  try {
+    await visit(owner, "/discover/user-taylor", "Taylor Brooks");
+
+    await owner.getByRole("alert").filter({
+      hasText: "Could not load connections."
+    }).waitFor();
+
+    assert.equal(
+      await button(owner, "Send connection request").count(),
+      0
+    );
+
+    await button(owner, "Retry connections").waitFor();
+  } finally {
+    await owner.unroute(pattern, failure);
+  }
+
+  await button(owner, "Retry connections").click();
+
+  await button(owner, "Send connection request").waitFor();
+});
+
+
+
+await check("[Maurice] Lost accept and disconnect responses recover profile counts without repeated writes", async () => {
+  const incoming = await api(
+    peer.request, "POST", "/connections/requests",
+    201, "user-taylor", { recipientId: "user-alex" }
+  );
+
+  await visit(owner, "/discover/user-taylor", "Taylor Brooks");
+  await button(owner, "Accept").waitFor();
+
+  const count = async () => (
+    await api(owner.request, "GET", "/users/user-taylor", 200, "user-alex")
+  ).stats.connections;
+
+  const waitForCount = (expected) => owner.waitForFunction(
+    (value) => document.querySelector(".user-profile-stats dd")
+      ?.textContent.trim() === String(value),
+    expected
+  );
+
+  const initialCount = await count();
+  await waitForCount(initialCount);
+
+  // Simulate a successful accept with a lost response.
+  const acceptPattern = "**/api/connections/requests/" + incoming.id;
+  let accepts = 0;
+
+  const loseAccept = async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+
+    accepts++;
+    assert.equal((await route.fetch()).status(), 200);
+    await route.abort("failed");
+  };
+
+  await owner.route(acceptPattern, loseAccept);
+
+  try {
+    await button(owner, "Accept").click();
+    await button(owner, "Disconnect").waitFor();
+    await waitForCount(initialCount + 1);
+
+    assert.equal(await count(), initialCount + 1);
+    assert.equal(accepts, 1);
+  } finally {
+    await owner.unroute(acceptPattern, loseAccept);
+  }
+
+  // Simulate a successful disconnect with a lost response.
+  const disconnectPattern = "**/api/users/user-alex/connections/user-taylor";
+  const statusPattern = "**/api/users/user-alex/connections";
+
+  let disconnects = 0;
+  let failedChecks = 0;
+  let blockStatus = false;
+
+  const loseDisconnect = async (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+
+    disconnects++;
+    assert.equal((await route.fetch()).status(), 204);
+
+    blockStatus = true;
+    await route.abort("failed");
+  };
+
+  const failStatus = async (route) => {
+    if (!blockStatus) return route.continue();
+
+    failedChecks++;
+
+    await route.fulfill({
+      status: 503,
+      json: {
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "Could not load connections."
+        }
+      }
+    });
+  };
+
+  await owner.route(disconnectPattern, loseDisconnect);
+  await owner.route(statusPattern, failStatus);
+
+  try {
+    await button(owner, "Disconnect").click();
+
+    const dialog = owner.getByRole("dialog");
+
+    await button(dialog, "Disconnect").click();
+
+    await dialog.getByRole("alert").filter({
+      hasText: "Could not load connections."
+    }).waitFor();
+
+    const retry = button(dialog, "Retry status check");
+    await retry.waitFor();
+
+    assert.equal(await button(dialog, "Disconnect").isDisabled(), true);
+    assert.equal(await button(dialog, "Keep connection").isDisabled(), true);
+    assert(failedChecks > 0);
+    assert.equal(disconnects, 1);
+
+    // Restore the network and retry only the status check.
+    blockStatus = false;
+    await retry.click();
+
+    await dialog.waitFor({ state: "hidden" });
+    await button(owner, "Send connection request").waitFor();
+
+    await waitForCount(initialCount);
+
+    assert.equal(await count(), initialCount);
+    assert.equal(disconnects, 1);
+  } finally {
+    await owner.unroute(disconnectPattern, loseDisconnect);
+    await owner.unroute(statusPattern, failStatus);
+  }
+});
+
 
     assert.deepEqual(errors, []);
     await writeFile(path.join(output, "manifest.json"), JSON.stringify({
