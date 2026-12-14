@@ -19,6 +19,7 @@ metadata=$(mktemp)
 trap 'rm -f "$metadata"' EXIT
 git archive --format=tar "$revision" |
     docker buildx build --platform "$2" --file Dockerfile \
+        --provenance=false --sbom=false \
         --tag "ghcr.io/agile-students-fall2026/generic-mern-stack-project-doin:$revision" \
         --label "org.opencontainers.image.revision=$revision" \
         --label "io.doin.ci-run-number=$sequence" \
