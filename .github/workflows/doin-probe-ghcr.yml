@@ -1,0 +1,76 @@
+name: Doin isolated private GHCR publish probe
+# One authorized synthetic registry write. No production environment or SSH.
+# New GHCR packages default private; never publish to an existing public target.
+on:
+  push:
+    branches: ['verify/281-ghcr-private']
+    paths: ['.github/workflows/doin-probe-ghcr.yml']
+permissions: {}
+jobs:
+  probe:
+    if: github.repository == 'agile-students-fall2026/generic-mern-stack-project-doin' && vars.DOIN_CD_ENABLED != 'true' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Publish synthetic non-release artifact using repository workflow token
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = 'agile-students-fall2026/generic-mern-stack-project-doin'
+          test "$GITHUB_REF" = 'refs/heads/verify/281-ghcr-private'
+          work="$(mktemp -d "$RUNNER_TEMP/doin-ghcr-probe.XXXXXX")"
+          export DOCKER_CONFIG="$work/docker"
+          mkdir "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          target="$GITHUB_REPOSITORY"
+          status="$(curl -q -sS --max-time 12 -o /dev/null -w '%{http_code}' --get https://ghcr.io/token --data-urlencode "scope=repository:$target:pull" --data-urlencode service=ghcr.io)"
+          case "$status" in 401|403|404) ;; *) echo "Stop: target visibility preflight returned HTTP $status"; exit 1;; esac
+          control="$(curl -q -sS --max-time 12 -o /dev/null -w '%{http_code}' --get https://ghcr.io/token --data-urlencode 'scope=repository:actions/actions-runner:pull' --data-urlencode service=ghcr.io)"
+          test "$control" = 200
+          package_api="https://api.github.com/orgs/${target%/*}/packages/container/${target#*/}"
+          package_status() {
+            printf 'header = "Authorization: Bearer %s"\n' "$GHCR_TOKEN" |
+              curl -q --config - -sS --max-time 12 --header 'Accept: application/vnd.github+json' --output "$work/package.json" --write-out '%{http_code}' "$package_api"
+          }
+          before="$(package_status)"
+          case "$before" in
+            200) test "$(jq -r '.visibility' "$work/package.json")" = private ;;
+            404) echo 'No existing package is visible to the repository token; first publication defaults private.' ;;
+            *) echo "Stop: package visibility cannot be checked with the repository token (HTTP $before)."; exit 1 ;;
+          esac
+          printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          mkdir "$work/context"
+          printf '%s\n' "Synthetic GHCR permission probe. Not an application release. Run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT." >"$work/context/probe.txt"
+          cat >"$work/context/Dockerfile" <<'PROBE'
+          FROM scratch
+          LABEL org.opencontainers.image.source="https://github.com/agile-students-fall2026/generic-mern-stack-project-doin"
+          LABEL io.doin.artifact-kind="verification-only"
+          COPY probe.txt /doin-probe.txt
+          PROBE
+          image=ghcr.io/agile-students-fall2026/generic-mern-stack-project-doin
+          ref="$image:verification-only-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker build --platform linux/amd64 --network none --tag "$ref" "$work/context"
+          docker push "$ref" | tee "$work/push.log"
+          digest="$(sed -nE 's/^.*digest: (sha256:[a-f0-9]{64}).*$/\1/p' "$work/push.log" | tail -1)"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'Repository-token publish succeeded: `%s@%s`\n' "$image" "$digest" >>"$GITHUB_STEP_SUMMARY"
+          printf 'Published verification image: %s@%s (tag %s)\n' "$image" "$digest" "$ref"
+          after="$(package_status)"
+          case "$after" in
+            200)
+              visibility="$(jq -r '.visibility' "$work/package.json")"
+              test "$visibility" = private
+              echo 'Verified package metadata: private.'
+              ;;
+            *)
+              echo "Package metadata readback HTTP $after; retaining observed push digest, verify anonymous access independently."
+              ;;
+          esac
+          unset GHCR_TOKEN
+          echo 'No release labels, application source, production credentials, or SSH access are included.'
