@@ -27,9 +27,23 @@ export default function PersonProfile({ currentUser, relationships, refreshKey, 
     return (
       <main className="doin-page doin-page--app">
         <BackButton onClick={onBack} ariaLabel={`Back to ${backLabel}`} label={backLabel} />
-        {personData.loading
-          ? <p role="status">Loading profile...</p>
-          : <p role="alert">{personData.error}</p>}
+        {personData.loading ? (
+  <p role="status">Loading profile...</p>
+) : (
+  <div className="browse-message">
+    <p role="alert" className="doin-field-error">
+      {personData.error}
+    </p>
+
+    <button
+      type="button"
+      className="doin-button doin-button--secondary"
+      onClick={personData.invalidate}
+    >
+      Retry profile
+    </button>
+  </div>
+)}
       </main>
     );
   }

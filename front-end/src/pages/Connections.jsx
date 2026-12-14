@@ -105,16 +105,45 @@ export default function Connections({ userId, relationships, refreshKey }) {
       {!error && loading && <p role="status">Loading connections...</p>}
       {!error && !loading && data && (
         <>
-          {directory.error && (
-            <p className="doin-field-error connection-message" role="alert">
-              Suggestions could not be loaded. {directory.error}
-            </p>
-          )}
-          {requestProfiles.error && (
-            <p className="doin-field-error connection-message" role="alert">
-              Request profiles could not be loaded. {requestProfiles.error}
-            </p>
-          )}
+
+{directory.error && (
+  <div className="browse-message">
+    <p
+      className="doin-field-error connection-message"
+      role="alert"
+    >
+      Suggestions could not be loaded. {directory.error}
+    </p>
+
+    <button
+      type="button"
+      className="doin-button doin-button--secondary"
+      onClick={directory.invalidate}
+    >
+      Retry suggestions
+    </button>
+  </div>
+)}
+
+{requestProfiles.error && (
+  <div className="browse-message">
+    <p
+      className="doin-field-error connection-message"
+      role="alert"
+    >
+      Request profiles could not be loaded. {requestProfiles.error}
+    </p>
+
+    <button
+      type="button"
+      className="doin-button doin-button--secondary"
+      onClick={requestProfiles.invalidate}
+    >
+      Retry request profiles
+    </button>
+  </div>
+)}
+
 
           <section className="connections-section">
             <h2>Incoming requests</h2>
