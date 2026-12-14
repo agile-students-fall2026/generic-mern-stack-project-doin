@@ -19,7 +19,7 @@ export function createApiRouter(limitAuthentication) {
     res.json({ status: "ok" });
   });
 
-    router.get("/ready", async (_req, res) => {
+  router.get("/ready", async (_req, res) => {
     res.set("Cache-Control", "no-store");
 
     if (mongoose.connection.readyState !== 1) {
@@ -27,7 +27,8 @@ export function createApiRouter(limitAuthentication) {
     }
 
     try {
-      await mongoose.connection.db.admin().command(
+      // Db.command forwards the abort signal in the installed MongoDB driver.
+      await mongoose.connection.db.command(
         { ping: 1 },
         { signal: AbortSignal.timeout(1500) }
       );
