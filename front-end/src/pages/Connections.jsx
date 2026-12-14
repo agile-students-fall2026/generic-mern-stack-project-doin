@@ -118,7 +118,15 @@ export default function Connections({ userId, relationships, refreshKey }) {
 
           <section className="connections-section">
             <h2>Incoming requests</h2>
-            {incomingPeople.length === 0 && !refreshing && <p className="connection-empty">No incoming requests.</p>}
+            {incomingPeople.length === 0 && !refreshing && (
+  <div className="connection-empty">
+    <p><strong>No incoming requests.</strong></p>
+
+    <p>
+      Connection requests from other people will appear here.
+    </p>
+  </div>
+)}
             {incomingPeople.map((user) => (
               <ConnectionCard person={user} kind="request" key={user.requestId}>
                 <button
@@ -143,7 +151,16 @@ export default function Connections({ userId, relationships, refreshKey }) {
 
           <section className="connections-section">
             <h2>Outgoing requests</h2>
-            {sentPeople.length === 0 &&  !refreshing &&  <p className="connection-empty">No sent requests yet.</p>}
+           {sentPeople.length === 0 && !refreshing && (
+  <div className="connection-empty">
+    <p><strong>No sent requests yet.</strong></p>
+
+    <p>
+      Explore Discover People to find someone you would
+      like to connect with.
+    </p>
+  </div>
+)}
             {sentPeople.map((person) => (
               <ConnectionCard person={person} kind="outgoing" key={person.id}>
                 <button
@@ -160,11 +177,22 @@ export default function Connections({ userId, relationships, refreshKey }) {
 
           <section className="connections-section">
             <h2>Accepted connections</h2>
-           {connectedUsers.length === 0 && !refreshing && (
-            <p className="connection-empty">
-              No accepted connections yet.
-            </p>
-          )}
+            {connectedUsers.length === 0 && !refreshing && (
+  <div className="connection-empty">
+    <p><strong>No accepted connections yet.</strong></p>
+
+    <p>
+      Meet new people and start building your connections.
+    </p>
+
+    <Link
+      to="/discover"
+      className="doin-button doin-button--secondary"
+    >
+      Find people to connect with
+    </Link>
+  </div>
+)}
             {connectedUsers.map((user) => (
               <ConnectionCard person={user} kind="accepted" key={user.id} />
             ))}
@@ -173,9 +201,20 @@ export default function Connections({ userId, relationships, refreshKey }) {
           <section className="connections-section">
             <h2>Suggested People</h2>
             {!directory.error && !checking && !suggestedUsers.length && (
-  <p className="connection-empty">
-    No suggestions right now.
-  </p>
+  <div className="connection-empty">
+    <p><strong>No suggestions right now.</strong></p>
+
+    <p>
+      Explore events to meet people who share your interests.
+    </p>
+
+    <Link
+      to="/events"
+      className="doin-button doin-button--secondary"
+    >
+      Discover events
+    </Link>
+  </div>
 )}
             {suggestedUsers.map((user) => (
               <ConnectionCard person={user} kind="suggested" key={user.id}>

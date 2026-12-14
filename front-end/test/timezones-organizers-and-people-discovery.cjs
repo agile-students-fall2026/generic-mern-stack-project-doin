@@ -1162,6 +1162,139 @@ await check("[Maurice] My Events retains cards during refresh", async () => {
 });
 
 
+await check("[Maurice] People empty states provide useful next actions", async () => {
+  await visit(sam, "/discover", "Discover People");
+
+  await person(results(sam), "Taylor Brooks").waitFor();
+
+  // Apply an interest filter.
+  await sam.locator(".browse-filters summary").click();
+  await role(sam, "checkbox", "Music").check();
+
+  const search = sam.getByRole("searchbox");
+
+  await search.fill("nonexistent-person-259");
+
+  await results(sam).getByText(
+    "No people found.",
+    { exact: true }
+  ).waitFor();
+
+  assert.equal(
+    await results(sam).getByRole("alert").count(), 0
+  );
+
+  // Reset both search and filters.
+  await button(sam, "Reset people search").click();
+
+  await person(results(sam), "Taylor Brooks").waitFor();
+
+  assert.equal(await search.inputValue(), "");
+
+  assert.equal(
+    await sam.locator('input[name="interest"]:checked').count(),
+    0
+  );
+
+  // Simulate an empty People directory.
+  const pattern = /\/api\/users(?:\?.*)?$/;
+
+  const empty = (route) => route.fulfill({
+    status: 200,
+    json: []
+  });
+
+  await sam.route(pattern, empty);
+
+  try {
+    await visit(sam, "/discover", "Discover People");
+
+    await results(sam).getByText(
+      "No people found.",
+      { exact: true }
+    ).waitFor();
+
+    await sam.getByRole("link", {
+      name: "View connections",
+      exact: true
+    }).click();
+
+    await heading(sam, "Connections").waitFor();
+
+    await sam.getByText("No suggestions right now.", {
+      exact: true
+    }).waitFor();
+
+    await sam.getByRole("link", {
+      name: "Discover events",
+      exact: true
+    }).click();
+
+    await heading(sam, "Discover Events").waitFor();
+  } finally {
+    await sam.unroute(pattern, empty);
+  }
+});
+
+await check("[Maurice] Connection empty states are distinct from failures", async () => {
+  const pattern = "**/api/users/user-sam/connections";
+
+  const failure = (route) => route.fulfill({
+    status: 503,
+    json: {
+      error: {
+        code: "SERVICE_UNAVAILABLE",
+        message: "Could not load connections."
+      }
+    }
+  });
+
+  await sam.route(pattern, failure);
+
+  try {
+    await visit(sam, "/connections", "Connections");
+
+    await sam.getByRole("alert").filter({
+      hasText: "Could not load connections."
+    }).waitFor();
+
+    // Failed requests must not display empty lists.
+    assert.equal(
+      await sam.locator(".connection-empty").count(), 0
+    );
+
+    await button(sam, "Retry connections").waitFor();
+  } finally {
+    await sam.unroute(pattern, failure);
+  }
+
+  // Recover from the failed request.
+  await button(sam, "Retry connections").click();
+
+  for (const message of [
+    "No incoming requests.",
+    "No sent requests yet.",
+    "No accepted connections yet."
+  ]) {
+    await sam.getByText(message, {
+      exact: true
+    }).waitFor();
+  }
+
+  assert.equal(await sam.getByRole("alert").count(), 0);
+
+  // Navigate to People Discovery from the empty state.
+  await sam.getByRole("link", {
+    name: "Find people to connect with",
+    exact: true
+  }).click();
+
+  await heading(sam, "Discover People").waitFor();
+
+  await person(results(sam), "Taylor Brooks").waitFor();
+});
+
+
 
     assert.deepEqual(errors, []);
     await writeFile(path.join(output, "manifest.json"), JSON.stringify({

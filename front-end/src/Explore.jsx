@@ -47,6 +47,10 @@ export default function Explore({ refreshKey, userId }) {
     update({ category: "", location: "", date: "" });
     filterSummary.current?.focus();
   }
+  function clearSearch() {
+  update({ search: "" });
+  searchInput.current?.focus();
+}
 
   function removeFilter(name) {
     update({ [name]: "" });
@@ -143,20 +147,56 @@ export default function Explore({ refreshKey, userId }) {
             ? events.map((event) => (
               <EventCard key={event.id} event={event} joined={event.attendeeIds?.includes(userId)} />
             ))
-            : <div className="browse-message event-results-message" role="status">
-              <h2>{hasQuery ? "No matches" : "No events yet"}</h2>
-              <p>{hasQuery ? "No events match your search." : "No events available yet."}</p>
+            
+: <div
+    className="browse-message event-results-message"
+    role="status"
+  >
+    <h2>{hasQuery ? "No matches" : "No events yet"}</h2>
 
-              {activeFilters.length > 0 && (
-                <button
-                  type="button"
-                  className="doin-button doin-button--secondary"
-                  onClick={clearFilters}
-                >
-                  Reset event filters
-                </button>
-              )}
-            </div>
+    <p>
+      {hasQuery
+        ? "No events match your search."
+        : "No events available yet."}
+    </p>
+
+    <p>
+      {hasQuery
+        ? "Try another search or remove your filters."
+        : "Be the first to organize an event and bring people together."}
+    </p>
+
+    {search.trim() && (
+      <button
+        type="button"
+        className="doin-button doin-button--secondary"
+        onClick={clearSearch}
+      >
+        Clear search
+      </button>
+    )}
+
+    {activeFilters.length > 0 && (
+      <button
+        type="button"
+        className="doin-button doin-button--secondary"
+        onClick={clearFilters}
+      >
+        Reset event filters
+      </button>
+    )}
+
+    {!hasQuery && (
+      <Link
+        to="/create-event"
+        state={origin}
+        className="doin-button doin-button--primary"
+      >
+        Create an event
+      </Link>
+    )}
+  </div>
+
         )}
       </section>
     </main>

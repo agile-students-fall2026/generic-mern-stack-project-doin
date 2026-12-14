@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { Link } from "react-router";
 import "./DiscoverPeople.css";
 import { getPeople } from "./api";
 import useApiData from "./useApiData";
@@ -19,6 +20,8 @@ const initialFilters = { search: "", selected: [], open: false };
 export default function DiscoverPeople({ refreshKey, userId, relationships,currentUserInterests = [] }) {
   const [{ search, selected, open }, update] = useViewState(initialFilters);
   const summary = useRef(null);
+  const searchInput = useRef(null);
+  const hasQuery = Boolean(search.trim() || selected.length);
   const catalog = useInterestCatalog();
   const query = JSON.stringify([search.trim(), selected.join(",")]);
   const directory = useApiData(query, loadPeople, refreshKey, 150);
@@ -32,6 +35,14 @@ export default function DiscoverPeople({ refreshKey, userId, relationships,curre
     const next = checked ? [...selected, interest] : selected.filter((value) => value !== interest);
     update({ selected: next });
   }
+  function resetSearch() {
+  update({
+    search: "",
+    selected: []
+  });
+
+  searchInput.current?.focus();
+}
 
   return (
     <main className="discover doin-page doin-page--app">
@@ -39,7 +50,7 @@ export default function DiscoverPeople({ refreshKey, userId, relationships,curre
       <div className="doin-search">
         <Icon name="search" />
         <label className="doin-sr-only" htmlFor="search_input">Search by name or username</label>
-        <input id="search_input" className="doin-input" type="search"
+        <input id="search_input" className="doin-input" type="search" ref={searchInput}
           placeholder="Search by name or username" value={search}
           onChange={(event) => update({ search: event.target.value })} />
       </div>
@@ -61,9 +72,9 @@ export default function DiscoverPeople({ refreshKey, userId, relationships,curre
             </div>
           </fieldset>
         )}
-       <CatalogStatus catalog={catalog} label="Interests" />
+      
       </BrowseFilters>
-      {catalog.error && <CatalogStatus catalog={catalog} label="Interests" />}
+      <CatalogStatus catalog={catalog} label="Interests" />
 
       <section className="browse-results" aria-label="People results">
         {waiting && <p role="status">Loading people...</p>}
@@ -81,12 +92,46 @@ export default function DiscoverPeople({ refreshKey, userId, relationships,curre
             </button>
           </div>
         )}
-       {!waiting && !error && !directory.refreshing &&
+
+{!waiting && !error && !directory.refreshing &&
   people.length === 0 && (
-    <p className="browse-message" role="status">
-      No people found.
-    </p>
+    <div className="browse-message">
+      <p role="status">
+        <strong>No people found.</strong>
+      </p>
+
+      {hasQuery ? (
+        <>
+          <p>
+            Try a different name or reset your search and interest filters.
+          </p>
+
+          <button
+            type="button"
+            className="doin-button doin-button--secondary"
+            onClick={resetSearch}
+          >
+            Reset people search
+          </button>
+        </>
+      ) : (
+        <>
+          <p>
+            There are no new people to discover right now.
+            Visit Connections to manage your existing relationships.
+          </p>
+
+          <Link
+            to="/connections"
+            className="doin-button doin-button--secondary"
+          >
+            View connections
+          </Link>
+        </>
+      )}
+    </div>
 )}
+
         {!waiting && !error && people.map((person) => <PersonCard person={person} key={person.id} currentUserInterests={currentUserInterests} />)}
       </section>
     </main>
