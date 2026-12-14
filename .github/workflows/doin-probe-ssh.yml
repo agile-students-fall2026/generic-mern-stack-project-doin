@@ -1,0 +1,30 @@
+name: Doin isolated hosted SSH reachability
+on:
+  push:
+    branches: ['verify/281-runner-ssh']
+    paths: ['.github/workflows/doin-probe-ssh.yml']
+permissions: {}
+jobs:
+  probe:
+    if: github.repository == 'agile-students-fall2026/generic-mern-stack-project-doin' && vars.DOIN_CD_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Compare SSH handshake with console-verified host fingerprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          host=157.230.56.210
+          expected=SHA256:elv12+R2mItRUtHhsdq3fri/ziq79TK4RUWBm/aTqrc
+          out="$(mktemp "$RUNNER_TEMP/doin-probe-host.XXXXXX")"
+          timeout 12 ssh-keyscan -T 6 -p 22 -t ed25519 "$host" 2>/dev/null |
+            awk -v h="$host" '$1==h && $2=="ssh-ed25519" {print $1,$2,$3}' >"$out"
+          test "$(wc -l <"$out")" -eq 1
+          got="$(ssh-keygen -E sha256 -lf "$out" | awk '{print $2}')"
+          if [[ "$got" != "$expected" ]]; then
+            echo '::error::The Droplet host key did not match the independently verified fingerprint.'
+            exit 1
+          fi
+          echo 'Standard hosted runner reached TCP/22 and matched the Droplet ED25519 host key.'
+          echo 'No SSH login, private key, deployment command, or production environment secret was used.'
