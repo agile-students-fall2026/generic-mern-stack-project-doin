@@ -1,0 +1,75 @@
+
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Toast Test Fixture</title>
+  </head>
+
+  <body>
+    <div id="root"></div>
+
+    <script type="module">
+      import React from "react";
+      import { createRoot } from "react-dom/client";
+      import { BrowserRouter } from "react-router";
+      import ToastProvider from "../../src/Components/ToastProvider.jsx";
+      import useToast from "../../src/useToast.js";
+
+      import "../../src/index.css";
+      import "../../src/styles/global.css";
+      import "../../src/styles/components.css";
+
+      const h = React.createElement;
+
+      function TestControls() {
+        const showToast = useToast();
+
+        return h("main", { className: "doin-page" },
+
+          h("button", {
+            onClick: () => showToast("Changes saved.")
+          }, "Show success"),
+
+          h("button", {
+            onClick: () =>
+              showToast("Could not save changes.", "error")
+          }, "Show error"),
+
+          h("button", {
+            onClick: () => {
+              showToast("Changes saved.");
+              showToast("Changes saved.");
+              showToast("Could not save changes.", "error");
+            }
+          }, "Show stacked notifications"),
+
+          h("button", {
+            onClick: () => {
+              showToast("Request completed.");
+              showToast("Request completed.", "error");
+            }
+          }, "Show different types"),
+
+          h("nav", {
+            className: "navbar",
+            style: {
+              position: "fixed",
+              bottom: 0,
+              left: 0,
+              width: "100%",
+              height: "60px"
+            }
+          }, "Navigation")
+        );
+      }
+
+      createRoot(document.getElementById("root")).render(
+        h(BrowserRouter, null,
+          h(ToastProvider, null, h(TestControls))
+        )
+      );
+    </script>
+  </body>
+</html>
