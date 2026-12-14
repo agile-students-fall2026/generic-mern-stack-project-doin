@@ -1,0 +1,103 @@
+name: Verify Doin release publication only
+on:
+  push:
+    branches: [verify/281-real-release-45]
+    paths: [.github/workflows/doin-verify-release-45.yml, .github/workflows/doin-verify-release-45.py]
+permissions: {}
+concurrency:
+  group: doin-release-verification-45
+  cancel-in-progress: false
+env:
+  REV: f6a2b9557537337d8d916e989129cc480059d7e2
+  CI_ID: '49205331478'
+  CI_WORKFLOW: '452568100'
+  COMPOSE_SHA: 60df2a2e01e7ae68db121cf5ee5473abc56882313ff690c7fd0e6c0d942012f6
+  MANAGER_SHA: c49d5cf5fc2e3e3e02ea053ae69fc06f555577613a476b02c6b24deeb43e33e0
+  BASELINE_FLOOR: '30'
+jobs:
+  publish-and-audit:
+    if: >-
+      ${{ github.repository == 'agile-students-fall2026/generic-mern-stack-project-doin' &&
+          github.ref == 'refs/heads/verify/281-real-release-45' &&
+          github.event_name == 'push' && github.run_attempt == 1 && vars.DOIN_CD_ENABLED != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - name: Check out verification files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: verification
+      - name: Check out exact merged revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.REV }}
+          persist-credentials: false
+          path: tested-source
+      - name: Verify CI receipt and installed release contract
+        working-directory: tested-source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOST_PLATFORM: ${{ vars.DOIN_DEPLOY_PLATFORM }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ $HOST_PLATFORM == linux/amd64 && $(uname -m) == x86_64 ]]
+          [[ $(git rev-parse HEAD) == "$REV" ]]
+          [[ $(sha256sum compose.yaml | cut -d' ' -f1) == "$COMPOSE_SHA" ]]
+          [[ $(sha256sum deployment/doin-release | cut -d' ' -f1) == "$MANAGER_SHA" ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_ID" > "$RUNNER_TEMP/verified-ci.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_ID/jobs" > "$RUNNER_TEMP/verified-ci-jobs.json"
+          python3 "$GITHUB_WORKSPACE/verification/.github/workflows/doin-verify-release-45.py" ci
+          echo 'GitHub CI run 45, pinned source, production Compose checksum and release manager checksum match.'
+      - name: Publish only after private-package and absent-tag checks
+        working-directory: tested-source
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          helper="$GITHUB_WORKSPACE/verification/.github/workflows/doin-verify-release-45.py"
+          python3 "$helper" preflight
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/doin-ghcr.XXXXXX")
+          export DOCKER_CONFIG
+          trap 'rm -rf -- "$DOCKER_CONFIG"; rm -f -- "$RUNNER_TEMP/doin-release-build.log"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          # Replay verified API metadata for the validator subprocess, not as a GitHub event.
+          if ! metadata=$(GITHUB_EVENT_NAME=workflow_run GITHUB_EVENT_PATH="$RUNNER_TEMP/verified-event.json" \
+            bash deployment/ci-image "$CI_WORKFLOW" linux/amd64 2>"$RUNNER_TEMP/doin-release-build.log"); then
+            grep -Eci 'denied|unauthorized|manifest|permission|error' "$RUNNER_TEMP/doin-release-build.log" | sed 's/^/Build log diagnostic-line count: /' || true
+            echo '::error::The unmodified ci-image command failed; no deployment was attempted.'
+            exit 1
+          fi
+          read -r number revision digest <<< "$metadata"
+          [[ $metadata == "$number $revision $digest" && $number == 45 && $revision == "$REV" && $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf '%s\n' "$digest" > "$RUNNER_TEMP/verified-release-digest"
+          printf 'Published CI #45 source %s at %s.\n' "$revision" "$digest"
+      - name: Audit the exact private artifact and its release labels
+        working-directory: tested-source
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 "$GITHUB_WORKSPACE/verification/.github/workflows/doin-verify-release-45.py" audit
+      - name: Validate native Docker pull and release manager checks in a temporary directory
+        working-directory: tested-source
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/doin-ghcr.XXXXXX")
+          export DOCKER_CONFIG
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          python3 "$GITHUB_WORKSPACE/verification/.github/workflows/doin-verify-release-45.py" compatible
