@@ -59,22 +59,9 @@ async function setUpPage(browser, errors, userId, timezoneId, zoneOverride) {
   page.setDefaultTimeout(6500);
   page.on("pageerror", (error) => errors.push(error.message));
 
-page.on("console", (message) => {
-  if (message.type() === "error") {
-    console.log("CONSOLE ERROR:", message.text());
-  }
-});
 
-page.on("requestfailed", (request) => {
-  console.log("REQUEST FAILED:", request.url(),
-    request.failure()?.errorText);
-});
+  
 
-page.on("response", (response) => {
-  if (response.status() >= 400) {
-    console.log("HTTP ERROR:", response.status(), response.url());
-  }
-});
   await page.addInitScript(({ appOrigin, zoneOverride }) => {
     if (location.origin !== appOrigin) return;
     if (zoneOverride) {
@@ -769,6 +756,352 @@ await check("[Maurice] Pending connection actions prevent repeat clicks and disp
   await send.waitFor();
 });
 
+  const sam = await setUpPage(
+  browser, errors, "user-sam", "America/New_York"
+);
+
+const chris = await setUpPage(
+  browser, errors, "user-chris", "America/New_York"
+);
+
+  await check("[Maurice] Discovery ranking and cards handle empty interests", async () => {
+  await api(
+    sam.request, "PATCH", "/users/user-sam",
+    200, "user-sam",
+    { interests: ["Hiking", "Music", "Games"] }
+  );
+
+  await api(
+    chris.request, "PATCH", "/users/user-chris",
+    200, "user-chris",
+    { interests: [] }
+  );
+
+  await visit(sam, "/discover", "Discover People");
+
+  const taylor = person(results(sam), "Taylor Brooks");
+  const chrisCard = person(results(sam), "Chris Nguyen");
+
+  await taylor.waitFor();
+  await chrisCard.waitFor();
+
+  // Verify relevance ranking in the actual browser.
+  assert.deepEqual(
+    await results(sam).locator(".person-card h2").allTextContents(),
+    [
+      "Taylor Brooks",
+      "Alex Morgan",
+      "Jordan Lee",
+      "Chris Nguyen",
+      "Priya Patel"
+    ]
+  );
+
+  // Taylor shares all three selected interests.
+  assert.deepEqual(
+    await taylor.locator(".shared-interest").allTextContents(),
+    ["Hiking", "Music", "Games"]
+  );
+
+  // Chris has an empty interest list.
+  assert.equal(
+    await chrisCard.locator(".shared-interest").count(), 0
+  );
+
+  assert.equal(
+    await chrisCard.locator(".no-shared-interests").innerText(),
+    "No shared interests"
+  );
+
+  assert.equal(
+    await chrisCard.locator(".other-interests").count(), 0
+  );
+
+  // Clear the signed-in user's interests.
+  await api(
+    sam.request, "PATCH", "/users/user-sam",
+    200, "user-sam", { interests: [] }
+  );
+
+  await visit(sam, "/discover", "Discover People");
+  await taylor.waitFor();
+
+  assert.equal(
+    await results(sam).locator(".shared-interest").count(), 0
+  );
+
+  // With no shared interests, results use the ID tie-breaker.
+  assert.deepEqual(
+    await results(sam).locator(".person-card h2").allTextContents(),
+    [
+      "Alex Morgan",
+      "Chris Nguyen",
+      "Jordan Lee",
+      "Priya Patel",
+      "Taylor Brooks"
+    ]
+  );
+});
+await check("[Maurice] Discovery handles failed and empty results", async () => {
+  const pattern = /\/api\/users(?:\?.*)?$/;
+
+  const failure = async (route) => {
+    await route.fulfill({
+      status: 503,
+      json: {
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "Could not load people."
+        }
+      }
+    });
+  };
+
+  await sam.route(pattern, failure);
+
+  try {
+    await visit(sam, "/discover", "Discover People");
+
+    await results(sam).getByRole("alert").filter({
+      hasText: "Could not load people."
+    }).waitFor();
+
+    assert.equal(
+      await results(sam).locator(".person-card").count(), 0
+    );
+
+    await button(sam, "Retry people").waitFor();
+  } finally {
+    await sam.unroute(pattern, failure);
+  }
+
+  // Retry and recover.
+  await button(sam, "Retry people").click();
+
+  await person(results(sam), "Taylor Brooks").waitFor();
+
+  // Search for a nonexistent profile.
+  await sam.getByRole("searchbox").fill("nonexistent-profile-257");
+
+  await results(sam).getByText("No people found.", {
+    exact: true
+  }).waitFor();
+
+  assert.equal(
+    await results(sam).locator(".person-card").count(), 0
+  );
+
+  // Clearing the search should restore results.
+  await sam.getByRole("searchbox").fill("");
+
+  await person(results(sam), "Taylor Brooks").waitFor();
+});
+async function verifyRelationship(expectedStatus) {
+  for (const [page, userId, otherId] of [
+    [sam, "user-sam", "user-chris"],
+    [chris, "user-chris", "user-sam"]
+  ]) {
+    const requests = await api(
+      page.request, "GET",
+      `/users/${userId}/connection-requests`,
+      200, userId
+    );
+
+    const connections = await api(
+      page.request, "GET",
+      `/users/${userId}/connections`,
+      200, userId
+    );
+
+    const pending = requests.filter((request) =>
+      request.senderId === otherId ||
+      request.recipientId === otherId
+    );
+
+    const accepted = connections.filter(
+      (person) => person.id === otherId
+    );
+
+    assert.equal(
+      pending.length,
+      expectedStatus === "pending" ? 1 : 0
+    );
+
+    assert.equal(
+      accepted.length,
+      expectedStatus === "accepted" ? 1 : 0
+    );
+  }
+}
+async function failConnectionAction(
+  page, method, url, control, scope = page
+) {
+  const pattern = "**/api" + url;
+
+  const failure = async (route) => {
+    await route.fulfill({
+      status: 503,
+      json: {
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "Please try again."
+        }
+      }
+    });
+  };
+
+  await page.route(pattern, failure);
+
+  try {
+    await action(page, method, url, 503, () => control.click());
+
+    await scope.getByRole("alert").filter({
+      hasText: "Please try again."
+    }).waitFor();
+
+    assert.equal(
+      await page.getByRole("region", {
+        name: "Notification"
+      }).count(),
+      0
+    );
+  } finally {
+    await page.unroute(pattern, failure);
+  }
+}
+
+await check("[Maurice] Connection lifecycle matches backend records", async () => {
+  const samRoute = "/discover/user-sam";
+  const chrisRoute = "/discover/user-chris";
+
+  // Initially, neither user has an active relationship.
+  await verifyRelationship("none");
+
+  await visit(sam, chrisRoute, "Chris Nguyen");
+
+  const send = button(sam, "Send connection request");
+
+  // Send a connection request.
+  const response = await action(
+    sam, "POST", "/connections/requests", 201,
+    () => send.click()
+  );
+
+  const request = await response.json();
+
+  await verifyFeedback(sam, "Connection request sent.");
+  await button(sam, "Cancel request").waitFor();
+  await verifyRelationship("pending");
+
+  // Reject duplicate requests in both directions.
+  await api(
+    sam.request, "POST", "/connections/requests",
+    409, "user-sam",
+    { recipientId: "user-chris" }
+  );
+
+  await api(
+    chris.request, "POST", "/connections/requests",
+    409, "user-chris",
+    { recipientId: "user-sam" }
+  );
+
+  await verifyRelationship("pending");
+
+  // Failed decline must preserve the pending relationship.
+  await visit(chris, samRoute, "Sam Rivera");
+
+  await failConnectionAction(
+    chris,
+    "PATCH",
+    "/connections/requests/" + request.id,
+    button(chris, "Decline")
+  );
+
+  await verifyRelationship("pending");
+
+  // Successfully retry the decline.
+  await button(chris, "Decline").click();
+
+  await verifyFeedback(chris, "Connection request declined.");
+  await verifyRelationship("none");
+
+  // Send another request.
+  await visit(sam, chrisRoute, "Chris Nguyen");
+
+  const secondResponse = await action(
+    sam, "POST", "/connections/requests", 201,
+    () => send.click()
+  );
+
+  const secondRequest = await secondResponse.json();
+
+  await verifyFeedback(sam, "Connection request sent.");
+  await verifyRelationship("pending");
+
+  // Failed cancellation must preserve the pending request.
+  await failConnectionAction(
+    sam,
+    "PATCH",
+    "/connections/requests/" + secondRequest.id,
+    button(sam, "Cancel request")
+  );
+
+  await verifyRelationship("pending");
+
+  // Successfully retry cancellation.
+  await button(sam, "Cancel request").click();
+
+  await verifyFeedback(sam, "Connection request cancelled.");
+  await verifyRelationship("none");
+
+  // Send a third request and accept it.
+  await send.click();
+
+  await verifyFeedback(sam, "Connection request sent.");
+  await verifyRelationship("pending");
+
+  await visit(chris, samRoute, "Sam Rivera");
+  await button(chris, "Accept").click();
+
+  await verifyFeedback(chris, "Connection request accepted.");
+  await verifyRelationship("accepted");
+
+  // An accepted connection cannot receive another request.
+  await api(
+    sam.request, "POST", "/connections/requests",
+    409, "user-sam",
+    { recipientId: "user-chris" }
+  );
+
+  // Attempt to disconnect.
+  await button(chris, "Disconnect").click();
+
+  const dialog = chris.getByRole("dialog");
+
+  // Failed disconnect must preserve the accepted relationship.
+  await failConnectionAction(
+    chris,
+    "DELETE",
+    "/users/user-chris/connections/user-sam",
+    button(dialog, "Disconnect"),
+    dialog
+  );
+
+  await verifyRelationship("accepted");
+
+  // Successfully retry disconnecting.
+  await button(dialog, "Disconnect").click();
+
+  await verifyFeedback(chris, "Connection removed.");
+  await button(chris, "Send connection request").waitFor();
+
+  await verifyRelationship("none");
+
+  // Both users should see the disconnected status.
+  await visit(sam, chrisRoute, "Chris Nguyen");
+  await send.waitFor();
+});
 
 
 

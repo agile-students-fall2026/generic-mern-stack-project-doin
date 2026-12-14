@@ -989,4 +989,43 @@ it("allows the sender to cancel and resend a request", async () => {
         .to.equal(0);
     });
   });
+
+it("[Maurice] allows only one concurrent acceptance or cancellation", async () => {
+  const requestId = await createPendingRequest();
+
+  const responses = await Promise.all([
+    updateRequest(jordanSession, requestId, "accepted"),
+    updateRequest(alexSession, requestId, "cancelled")
+  ]);
+
+  // Only one action should succeed.
+  expect(
+    responses.map((response) => response.status).sort()
+  ).to.deep.equal([200, 409]);
+
+  const successful = responses.find(
+    (response) => response.status === 200
+  );
+
+  const rejected = responses.find(
+    (response) => response.status === 409
+  );
+
+  expect(rejected.body.error.code)
+    .to.equal("INVALID_TRANSITION");
+
+  // Verify the actual stored database record.
+  const stored = await ConnectionRequest.findById(requestId);
+
+  expect(stored.status).to.equal(successful.body.status);
+
+  expect(["accepted", "cancelled"]).to.include(stored.status);
+
+  // Acceptance keeps one active relationship.
+  // Cancellation leaves no active relationship.
+  expect(await countActiveRelationships()).to.equal(
+    stored.status === "accepted" ? 1 : 0
+  );
+});
+
 });
