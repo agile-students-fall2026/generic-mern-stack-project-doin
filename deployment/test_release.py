@@ -315,6 +315,9 @@ Path(sys.argv[sys.argv.index("--metadata-file") + 1]).write_text(json.dumps({
                                       capture_output=True, text=True, check=True)
             self.assertEqual(verified.stdout.split(), ["21", revision, digest])
             arguments = json.loads(build_args.read_text())
+            self.assertEqual(arguments[arguments.index("--platform") + 1], "linux/amd64")
+            self.assertIn("--provenance=false", arguments)
+            self.assertIn("--sbom=false", arguments)
             self.assertIn(f"{gate.REPOSITORY}:{revision}", arguments[arguments.index("--tag") + 1])
             for label in [f"org.opencontainers.image.revision={revision}", "io.doin.ci-run-number=21",
                           "io.doin.compose-sha256=" + hashlib.sha256(b"approved compose\n").hexdigest()]:
