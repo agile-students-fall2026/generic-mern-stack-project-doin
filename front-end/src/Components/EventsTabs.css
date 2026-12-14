@@ -23,5 +23,5 @@
 .doin-segments > :is([aria-current="page"], [aria-pressed="true"]) {
   color: var(--doin-brand-ink);
   background: var(--doin-surface);
-  box-shadow: 0 1px 3px rgb(36 40 62 / 10%);
+  box-shadow: inset 0 0 0 2px var(--doin-brand-ink), 0 1px 3px rgb(36 40 62 / 10%);
 }

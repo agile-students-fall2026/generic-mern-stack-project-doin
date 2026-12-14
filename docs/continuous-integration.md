@@ -24,9 +24,9 @@ The backend uses [Mocha's unit configuration](../back-end/.mocharc.json), which 
 
 **Required CI checks** runs after both application jobs even when one is skipped or fails. The gate passes only when both job results are `success`. [GitHub job results](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#needs-context)
 
-## Contract with the future release workflow
+## Contract with the release workflow
 
-Keep the name `CI` and the path `.github/workflows/ci.yml` stable. The future protected release workflow will subscribe to completed runs of `CI`. PR #300's `deployment/ci-revision` helper validates the approved numeric workflow ID, the repository and head repository, a successful completed `push` to `master`, the full `head_sha`, and the run number. It returns that run number and SHA. A successful pull request or feature-branch push is ineligible. CI performs verification only and uses no deployment credentials or publishing permissions. [PR #300 integration contract](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/blob/2c047e409ed47f54a07de51241a87f4596ad5e06/docs/continuous-deployment.md) · [GitHub workflow completion events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
+Keep the name `CI`, numeric workflow ID `452568100`, and path `.github/workflows/ci.yml` stable. The separate `CD` workflow audits completed CI runs. `deployment/ci-revision` checks the numeric workflow ID, repository and head repository, successful `push` to `master`, full `head_sha`, and run number. A successful pull request or feature-branch push is ineligible. CI performs verification only and uses no deployment credentials or publishing permissions. [CD integration and activation](continuous-deployment.md) · [GitHub workflow completion events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
 
 ## Verification on December 13, 2026
 
@@ -40,8 +40,6 @@ Keep the name `CI` and the path `.github/workflows/ci.yml` stable. The future pr
 | Required job gate and release eligibility | Ran the gate shell with all 16 combinations of success, failure, skipped and cancelled. Only two successes passed. Passed the modeled workflow conclusions to the byte-identical PR #300 helper at `2c047e4` using synthetic events. It accepted only a successful same-repository `master` push from the approved workflow and returned its exact run number and SHA. It rejected the other 15 gate outcomes and 12 additional ineligible or malformed events. |
 | Backend test selection guards | With both guards enabled, the complete suite passed all 678 tests. An all-skipped suite, an accidental `it.only`, an empty suite and a failing assertion each exited 1. The gate also exited 1 when given each backend failure and a successful frontend result. Actionlint 1.7.12 passed again. |
 
-## GitHub-hosted verification pending
+## GitHub-hosted verification
 
-1. After the CI change reaches GitHub, check a feature-branch push and PR open or update in Actions. Confirm all three jobs are visible. With team authorization, use a temporary test branch to observe a deliberate failure and a skipped required job produce a failed workflow conclusion.
-2. After the workflow is on `master`, verify a normal `master` push. Compare both checkout logs and the run's `head_sha` with the full SHA of that push. Record the workflow ID, run ID, run number, SHA, and conclusion for the future release integration.
-3. Evaluate a copy of the real completed-run metadata against the PR #300 helper as a dry run before any deployment activation.
+Master CI runs 3 and 4 completed successfully with the frontend, backend, and required gate jobs. When CD reaches `master`, keep it in audit mode and compare the CD audit's run number and SHA with the next successful `master` push. Check that a PR or feature-branch completion is ineligible. [Audit-only verification](continuous-deployment.md#audit-only-verification-and-activation)

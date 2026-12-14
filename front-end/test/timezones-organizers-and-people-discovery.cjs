@@ -57,7 +57,27 @@ async function setUpPage(browser, errors, userId, timezoneId, zoneOverride) {
   await context.route("https://picsum.photos/**", (route) => route.abort());
   const page = await context.newPage();
   page.setDefaultTimeout(6500);
-  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("pageerror", (error) => {
+  errors.push(error.message);
+  console.log("PAGE ERROR:", error.stack);
+});
+
+page.on("console", (message) => {
+  if (message.type() === "error") {
+    console.log("CONSOLE ERROR:", message.text());
+  }
+});
+
+page.on("requestfailed", (request) => {
+  console.log("REQUEST FAILED:", request.url(),
+    request.failure()?.errorText);
+});
+
+page.on("response", (response) => {
+  if (response.status() >= 400) {
+    console.log("HTTP ERROR:", response.status(), response.url());
+  }
+});
   await page.addInitScript(({ appOrigin, zoneOverride }) => {
     if (location.origin !== appOrigin) return;
     if (zoneOverride) {
@@ -289,6 +309,67 @@ async function main() {
     await api(owner.request, "PATCH", "/connections/requests/" + accepted.id, 200, "user-alex", { status: "accepted" });
     const request = await api(owner.request, "POST", "/connections/requests", 201, "user-taylor", toAlex);
     await api(owner.request, "POST", "/connections/requests", 201, "user-alex", { recipientId: "user-priya" });
+
+
+await check("[Maurice] Shared interests display accurately on mobile", async () => {
+  await visit(owner, "/discover", "Discover People");
+
+  const taylor = person(results(owner), "Taylor Brooks");
+  const priya = person(results(owner), "Priya Patel");
+
+  await taylor.waitFor();
+  await priya.waitFor();
+
+  // Alex and Taylor both have Hiking.
+  assert.deepEqual(
+    await taylor.locator(".shared-interest").allTextContents(),
+    ["Hiking"]
+  );
+
+  // Taylor's remaining interests should stay visible.
+  assert.equal(
+    await taylor.locator(".other-interests").innerText(),
+    "Music · Games"
+  );
+
+  // Alex and Priya have no shared interests.
+  assert.equal(
+    await priya.locator(".shared-interest").count(),
+    0
+  );
+
+  assert.equal(
+    await priya.locator(".no-shared-interests").innerText(),
+    "No shared interests"
+  );
+
+  assert.equal(
+    await priya.locator(".other-interests").innerText(),
+    "Study · Food"
+  );
+
+  // Verify card readability at different mobile widths.
+  try {
+    for (const width of [320, 393]) {
+      await owner.setViewportSize({ width, height: 852 });
+
+      for (const card of [taylor, priya]) {
+        assert(await card.isVisible());
+
+        const fits = await card.evaluate((element) =>
+          element.scrollWidth <= element.clientWidth
+        );
+
+        assert(fits, "PersonCard should not overflow");
+      }
+
+      await capture(owner, "shared-interests");
+    }
+  } finally {
+    await owner.setViewportSize({ width: 393, height: 852 });
+  }
+});
+
 
     await check("Discover excludes accepted connections in the list, search, and interest filters while retaining pending profiles", async () => {
       await visit(owner, "/discover", "Discover People");
@@ -692,6 +773,126 @@ await check("[Maurice] Pending connection actions prevent repeat clicks and disp
 });
 
 
+
+await check("[Maurice] Lost accept and disconnect responses recover profile counts without repeated writes", async () => {
+  const incoming = await api(
+    peer.request, "POST", "/connections/requests",
+    201, "user-taylor", { recipientId: "user-alex" }
+  );
+
+  await visit(owner, "/discover/user-taylor", "Taylor Brooks");
+  await button(owner, "Accept").waitFor();
+
+  const count = async () => (
+    await api(owner.request, "GET", "/users/user-taylor", 200, "user-alex")
+  ).stats.connections;
+
+  const waitForCount = (expected) => owner.waitForFunction(
+    (value) => document.querySelector(".user-profile-stats dd")
+      ?.textContent.trim() === String(value),
+    expected
+  );
+
+  const initialCount = await count();
+  await waitForCount(initialCount);
+
+  // Simulate a successful accept with a lost response.
+  const acceptPattern = "**/api/connections/requests/" + incoming.id;
+  let accepts = 0;
+
+  const loseAccept = async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+
+    accepts++;
+    assert.equal((await route.fetch()).status(), 200);
+    await route.abort("failed");
+  };
+
+  await owner.route(acceptPattern, loseAccept);
+
+  try {
+    await button(owner, "Accept").click();
+    await button(owner, "Disconnect").waitFor();
+    await waitForCount(initialCount + 1);
+
+    assert.equal(await count(), initialCount + 1);
+    assert.equal(accepts, 1);
+  } finally {
+    await owner.unroute(acceptPattern, loseAccept);
+  }
+
+  // Simulate a successful disconnect with a lost response.
+  const disconnectPattern = "**/api/users/user-alex/connections/user-taylor";
+  const statusPattern = "**/api/users/user-alex/connections";
+
+  let disconnects = 0;
+  let failedChecks = 0;
+  let blockStatus = false;
+
+  const loseDisconnect = async (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+
+    disconnects++;
+    assert.equal((await route.fetch()).status(), 204);
+
+    blockStatus = true;
+    await route.abort("failed");
+  };
+
+  const failStatus = async (route) => {
+    if (!blockStatus) return route.continue();
+
+    failedChecks++;
+
+    await route.fulfill({
+      status: 503,
+      json: {
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "Could not load connections."
+        }
+      }
+    });
+  };
+
+  await owner.route(disconnectPattern, loseDisconnect);
+  await owner.route(statusPattern, failStatus);
+
+  try {
+    await button(owner, "Disconnect").click();
+
+    const dialog = owner.getByRole("dialog");
+
+    await button(dialog, "Disconnect").click();
+
+    await dialog.getByRole("alert").filter({
+      hasText: "Could not load connections."
+    }).waitFor();
+
+    const retry = button(dialog, "Retry status check");
+    await retry.waitFor();
+
+    assert.equal(await button(dialog, "Disconnect").isDisabled(), true);
+    assert.equal(await button(dialog, "Keep connection").isDisabled(), true);
+    assert(failedChecks > 0);
+    assert.equal(disconnects, 1);
+
+    // Restore the network and retry only the status check.
+    blockStatus = false;
+    await retry.click();
+
+    await dialog.waitFor({ state: "hidden" });
+    await button(owner, "Send connection request").waitFor();
+
+    await waitForCount(initialCount);
+
+    assert.equal(await count(), initialCount);
+    assert.equal(disconnects, 1);
+  } finally {
+    await owner.unroute(disconnectPattern, loseDisconnect);
+    await owner.unroute(statusPattern, failStatus);
+  }
+});
 
 
     assert.deepEqual(errors, []);

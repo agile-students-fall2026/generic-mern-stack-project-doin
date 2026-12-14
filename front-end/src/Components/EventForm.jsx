@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import BackButton from "./BackButton";
-import Icon from "./Icon";
+import { getTimeZones } from "../api";
 import { formatEventDate } from "../eventFormat";
+import { profileBodyFits, profilePhotoTypes } from "../profilePhoto";
+import "../styles/CreateEvent.css";
+import useApiData from "../useApiData";
+import { useEventCategoryCatalog } from "../useCatalog";
+import useProfilePhoto from "../useProfilePhoto";
+import useSubmission from "../useSubmission";
+import BackButton from "./BackButton";
 import CatalogStatus from "./CatalogStatus";
 import EventArtwork from "./EventArtwork";
+import Icon from "./Icon";
 import TimeZoneSelect from "./TimeZoneSelect";
-import { getTimeZones } from "../api";
-import { profileBodyFits, profilePhotoTypes } from "../profilePhoto";
-import useApiData from "../useApiData";
-import useProfilePhoto from "../useProfilePhoto";
-import { useEventCategoryCatalog } from "../useCatalog";
-import useSubmission from "../useSubmission";
-import "../styles/CreateEvent.css";
 
 const loadTimeZones = (_, signal) => getTimeZones(signal);
 const defaultImage = "/static/images/event-default.svg";
@@ -266,6 +266,12 @@ export default function EventForm({ event, onSave, onSuccess, onCancel, backLabe
         </div>
 
         {!fieldError && error && <p className="doin-field-error" role="alert">{error}</p>}
+        {blocked && (
+          <p className="doin-field-error" role="alert">
+            Editing is no longer available. Return to the event details
+            to check its current status.
+          </p>
+        )}
 
         <div className="event-form-actions">
           <button type="submit" className="doin-button doin-button--primary create-event-submit"
