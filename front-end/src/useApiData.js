@@ -17,7 +17,15 @@ export default function useApiData(key, load, refreshKey, delay = 0) {
         const data = await load(key, signal);
         if (!signal.aborted) setResult({ key, revision, refreshKey, data, error: "" });
       } catch (error) {
-        if (!signal.aborted) setResult({ key, revision, refreshKey, error: error.message });
+        if (!signal.aborted) {
+          setResult((previous) => ({
+            key,
+            revision,
+            refreshKey,
+            data: previous?.key === key ? previous.data : undefined,
+            error: error.message,
+          }));
+        }
       }
     }
 

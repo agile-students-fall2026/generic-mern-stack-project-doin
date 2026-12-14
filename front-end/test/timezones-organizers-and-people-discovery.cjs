@@ -59,9 +59,22 @@ async function setUpPage(browser, errors, userId, timezoneId, zoneOverride) {
   page.setDefaultTimeout(6500);
   page.on("pageerror", (error) => errors.push(error.message));
 
+page.on("console", (message) => {
+  if (message.type() === "error") {
+    console.log("CONSOLE ERROR:", message.text());
+  }
+});
 
-  
+page.on("requestfailed", (request) => {
+  console.log("REQUEST FAILED:", request.url(),
+    request.failure()?.errorText);
+});
 
+page.on("response", (response) => {
+  if (response.status() >= 400) {
+    console.log("HTTP ERROR:", response.status(), response.url());
+  }
+});
   await page.addInitScript(({ appOrigin, zoneOverride }) => {
     if (location.origin !== appOrigin) return;
     if (zoneOverride) {

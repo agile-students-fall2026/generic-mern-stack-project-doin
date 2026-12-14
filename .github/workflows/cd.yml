@@ -1,0 +1,167 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+env:
+  CI_WORKFLOW_ID: '452568100'
+
+jobs:
+  audit:
+    name: Audit completed CI run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.eligibility.outputs.publish }}
+      authorized_attempt: ${{ steps.eligibility.outputs.authorized_attempt }}
+      sequence: ${{ steps.eligibility.outputs.sequence }}
+      revision: ${{ steps.eligibility.outputs.revision }}
+    steps:
+      - name: Check out trusted release tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-tools
+          persist-credentials: false
+      - name: Validate release eligibility
+        id: eligibility
+        shell: bash
+        env:
+          CD_ENABLED: ${{ vars.DOIN_CD_ENABLED }}
+        run: |
+          if metadata=$(python3 release-tools/deployment/ci-revision "$CI_WORKFLOW_ID"); then
+            read -r sequence revision <<< "$metadata"
+            if [[ ! $sequence =~ ^[1-9][0-9]{0,9}$ || ! $revision =~ ^[a-f0-9]{40}$ ||
+                  "$metadata" != "$sequence $revision" ]]; then
+              echo '::error::Invalid CI release metadata.'
+              exit 1
+            fi
+          else
+            status=$?
+            if [[ $status != 1 ]]; then exit "$status"; fi
+            echo 'Ineligible CI run. Publishing and deployment skipped.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          printf 'sequence=%s\nrevision=%s\n' "$sequence" "$revision" >> "$GITHUB_OUTPUT"
+          if [[ $CD_ENABLED == true ]]; then
+            printf 'publish=true\nauthorized_attempt=%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+            mode='Eligible for publishing'
+          else
+            mode='Audit only. Publishing and deployment skipped'
+          fi
+          printf '%s. CI run %s, revision `%s`.\n' "$mode" "$sequence" "$revision" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish exact CI revision
+    needs: audit
+    if: >-
+      ${{ needs.audit.result == 'success' && needs.audit.outputs.publish == 'true' &&
+          needs.audit.outputs.authorized_attempt == github.run_attempt && vars.DOIN_CD_ENABLED == 'true' }}
+    runs-on: ${{ vars.DOIN_DEPLOY_PLATFORM == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - name: Check out trusted release tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-tools
+          persist-credentials: false
+      - name: Check out CI-tested source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.audit.outputs.revision }}
+          path: tested-source
+          persist-credentials: false
+      - name: Build and publish immutable image
+        id: image
+        shell: bash
+        working-directory: tested-source
+        env:
+          EXPECTED_SEQUENCE: ${{ needs.audit.outputs.sequence }}
+          EXPECTED_REVISION: ${{ needs.audit.outputs.revision }}
+          PLATFORM: ${{ vars.DOIN_DEPLOY_PLATFORM }}
+          GHCR_ACTOR: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! $PLATFORM =~ ^linux/(amd64|arm64)$ ]]; then
+            echo '::error::Set DOIN_DEPLOY_PLATFORM to the approved Droplet architecture.'
+            exit 1
+          fi
+          umask 077
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/doin-ghcr.XXXXXX")
+          export DOCKER_CONFIG
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          metadata=$(bash "$GITHUB_WORKSPACE/release-tools/deployment/ci-image" "$CI_WORKFLOW_ID" "$PLATFORM")
+          read -r sequence revision digest <<< "$metadata"
+          if [[ $sequence != "$EXPECTED_SEQUENCE" || $revision != "$EXPECTED_REVISION" ||
+                ! $digest =~ ^sha256:[a-f0-9]{64}$ || "$metadata" != "$sequence $revision $digest" ]]; then
+            echo '::error::Published image metadata does not match the audited release.'
+            exit 1
+          fi
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy and verify production
+    needs: [audit, publish]
+    if: >-
+      ${{ needs.audit.result == 'success' && needs.audit.outputs.publish == 'true' &&
+          needs.audit.outputs.authorized_attempt == github.run_attempt &&
+          needs.publish.result == 'success' && vars.DOIN_CD_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    environment: production
+    concurrency:
+      group: doin-production
+      cancel-in-progress: false
+    steps:
+      - name: Check out trusted release tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-tools
+          persist-credentials: false
+      - name: Send release over pinned SSH
+        shell: bash
+        env:
+          SEQUENCE: ${{ needs.audit.outputs.sequence }}
+          REVISION: ${{ needs.audit.outputs.revision }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          DEPLOY_HOST: ${{ vars.DOIN_DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DOIN_DEPLOY_PORT || '22' }}
+          SSH_PRIVATE_KEY: ${{ secrets.DOIN_DEPLOY_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DOIN_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [[ ! $SEQUENCE =~ ^[1-9][0-9]{0,9}$ || ! $REVISION =~ ^[a-f0-9]{40}$ ||
+                ! $DIGEST =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo '::error::Invalid deployment metadata.'
+            exit 1
+          fi
+          if [[ -z $DEPLOY_HOST || -z $SSH_PRIVATE_KEY || -z $SSH_KNOWN_HOSTS ]]; then
+            echo '::error::The deployment host or production SSH settings are missing.'
+            exit 1
+          fi
+          umask 077
+          ssh_dir=$(mktemp -d "$RUNNER_TEMP/doin-ssh.XXXXXX")
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          bash release-tools/deployment/send-release "$DEPLOY_HOST" "$DEPLOY_PORT" \
+            "$ssh_dir/key" "$ssh_dir/known_hosts" "$SEQUENCE" "$REVISION" "$DIGEST"
+          printf 'Production verified CI run %s, revision `%s`, image `%s`.\n' \
+            "$SEQUENCE" "$REVISION" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
