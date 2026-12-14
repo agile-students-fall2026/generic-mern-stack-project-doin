@@ -1,7 +1,8 @@
 import { useId, useLayoutEffect, useRef } from "react";
 
 export default function ConfirmationDialog({
-  action, pending, disabled, error, onConfirm, onDismiss, fallbackFocusRef, outcomeUnknown, onRetry,
+  action, pending, disabled, error, onConfirm, onDismiss, fallbackFocusRef,
+  outcomeUnknown = false, onRetry,
 }) {
   const dialogRef = useRef(null);
   const confirmRef = useRef(null);
@@ -63,6 +64,16 @@ export default function ConfirmationDialog({
           >
             {action?.dismissLabel}
           </button>
+          {outcomeUnknown && (
+            <button
+              type="button"
+              className="doin-button doin-button--secondary"
+              disabled={pending}
+              onClick={onRetry}
+            >
+              {pending ? "Checking status..." : "Retry status check"}
+            </button>
+          )}
           <button
             type="submit"
             ref={confirmRef}
@@ -74,16 +85,6 @@ export default function ConfirmationDialog({
           </button>
         </div>
         {pending && <p className="doin-sr-only" role="status">{action?.pendingLabel}</p>}
-        {outcomeUnknown && (
-          <button
-            type="button"
-            className="doin-button doin-button--secondary"
-            disabled={pending}
-            onClick={onRetry}
-          >
-            Retry status check
-          </button>
-        )}
         {error && <p className="doin-field-error" role="alert">{error}</p>}
       </form>
     </dialog>
