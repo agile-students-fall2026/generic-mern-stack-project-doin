@@ -336,6 +336,35 @@ async function main() {
       assert.equal(await host.locator("#event-title").inputValue(), fixture.title);
     });
 
+    await check("Completed events automatically move to Past", async () => {
+  const page = await owner.context.newPage();
+
+  try {
+    await page.clock.install({
+      time: new Date("2026-11-28T16:59:59Z"),
+    });
+
+    await visit(page, "/my-events", "My Events");
+    await button(page, "Hosting (1)").click();
+
+    const upcoming = page.locator(".my-events-group").filter({
+      has: heading(page, "Upcoming events"),
+    });
+
+    const past = page.locator(".my-events-group").filter({
+      has: heading(page, "Past events"),
+    });
+
+    await heading(upcoming, fixture.title).waitFor();
+    await page.clock.fastForward(2000);
+    await heading(past, fixture.title).waitFor();
+
+    assert.equal(await heading(upcoming, fixture.title).count(), 0);
+  } finally {
+    await page.close();
+  }
+});
+
     await check("both empty My Events states give the correct guidance", async () => {
       await visit(spectator, "/my-events", "My Events");
       const emptyJoined = "You haven't joined any events yet.";
