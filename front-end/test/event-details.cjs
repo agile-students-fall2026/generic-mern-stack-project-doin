@@ -95,7 +95,7 @@ function refresh(page, route) {
 async function capture(page, name) {
   await page.evaluate(async () => {
     await document.fonts.ready;
-    await Promise.all([...document.images].map((image) => image.decode().catch(() => {})));
+    await Promise.all([...document.images].map((image) => image.decode().catch(() => { })));
   });
   await page.screenshot({ path: path.join(output, name + ".png"), scale: "css" });
 }
@@ -148,8 +148,10 @@ async function wraps(locator, text) {
     const range = document.createRange();
     range.selectNodeContents(node);
     const lines = [...range.getClientRects()];
-    return { lines: new Set(lines.map((line) => line.top)).size,
-      within: lines.every(({ left, right }) => left >= bounds.left - 1 && right <= bounds.right + 1) };
+    return {
+      lines: new Set(lines.map((line) => line.top)).size,
+      within: lines.every(({ left, right }) => left >= bounds.left - 1 && right <= bounds.right + 1)
+    };
   });
   assert(result.lines > 1 && result.within, JSON.stringify(result));
   return result.lines;
@@ -334,6 +336,35 @@ async function main() {
       assert.equal(await host.locator("#event-title").inputValue(), fixture.title);
     });
 
+    await check("Completed events automatically move to Past", async () => {
+  const page = await owner.context.newPage();
+
+  try {
+    await page.clock.install({
+      time: new Date("2026-11-28T16:59:59Z"),
+    });
+
+    await visit(page, "/my-events", "My Events");
+    await button(page, "Hosting (1)").click();
+
+    const upcoming = page.locator(".my-events-group").filter({
+      has: heading(page, "Upcoming events"),
+    });
+
+    const past = page.locator(".my-events-group").filter({
+      has: heading(page, "Past events"),
+    });
+
+    await heading(upcoming, fixture.title).waitFor();
+    await page.clock.fastForward(2000);
+    await heading(past, fixture.title).waitFor();
+
+    assert.equal(await heading(upcoming, fixture.title).count(), 0);
+  } finally {
+    await page.close();
+  }
+});
+
     await check("both empty My Events states give the correct guidance", async () => {
       await visit(spectator, "/my-events", "My Events");
       const emptyJoined = "You haven't joined any events yet.";
@@ -359,6 +390,158 @@ async function main() {
       await clearToast(attendee, "You left the event.");
       await visit(attendee, "/my-events", "My Events");
       await words(attendee, "You haven't joined any events yet.").waitFor();
+    });
+    await check("RSVP recovers after a lost response", async () => {
+      await visit(attendee, route);
+      await button(attendee, "Join Event").click();
+
+      const prompt = dialog(attendee, "Confirm RSVP");
+      const rsvpPath = "**/api" + rsvp;
+      const eventPath = "**/api" + route;
+
+      let releaseRecovery;
+      const recoveryGate = new Promise((resolve) => {
+        releaseRecovery = resolve;
+      });
+
+      const loseResponse = async (request) => {
+        const response = await request.fetch();
+        assert.equal(response.status(), 200);
+        await request.abort();
+      };
+
+      const delayRecovery = async (request) => {
+        await recoveryGate;
+        await request.continue();
+      };
+
+      await attendee.route(rsvpPath, loseResponse);
+      await attendee.route(eventPath, delayRecovery);
+
+      try {
+        const recovery = attendee.waitForRequest(
+          (request) =>
+            request.url().endsWith("/api" + route) &&
+            request.method() === "GET"
+        );
+
+        await button(prompt, "Confirm RSVP").click();
+        await recovery;
+
+        assert.equal(
+          await prompt.locator('button[aria-busy="true"]').isDisabled(),
+          true
+        );
+      } finally {
+        releaseRecovery();
+      }
+
+      await prompt.waitFor({ state: "hidden" });
+      await words(attendee, "You are attending this event.").waitFor();
+      await clearToast(attendee, "RSVP confirmed.");
+
+      await attendee.unroute(rsvpPath, loseResponse);
+      await attendee.unroute(eventPath, delayRecovery);
+
+      await api(guest.context, "DELETE", rsvp, 200, guest.user.id);
+    });
+
+        await check("RSVP prevents duplicate submissions when the outcome is unknown", async () => {
+      await visit(attendee, route);
+      await button(attendee, "Join Event").click();
+
+      const prompt = dialog(attendee, "Confirm RSVP");
+      const rsvpPath = "**/api" + rsvp;
+      const eventPath = "**/api" + route;
+      let submissions = 0;
+
+      await attendee.route(rsvpPath, async (request) => {
+        submissions++;
+        const response = await request.fetch();
+        assert.equal(response.status(), 200);
+        await request.abort();
+      });
+
+      await attendee.route(eventPath, async (request) => {
+        await request.abort();
+      });
+
+      await button(prompt, "Confirm RSVP").click();
+      await button(prompt, "Retry status check").waitFor();
+
+      assert.equal(await button(prompt, "Confirm RSVP").isDisabled(), true);
+      assert.equal(submissions, 1);
+
+      await attendee.unroute(eventPath);
+
+      await button(prompt, "Retry status check").click();
+      await prompt.waitFor({ state: "hidden" });
+
+      await words(attendee, "You are attending this event.").waitFor();
+      await clearToast(attendee, "RSVP confirmed.");
+
+      assert.equal(submissions, 1);
+
+      await attendee.unroute(rsvpPath);
+      await api(guest.context, "DELETE", rsvp, 200, guest.user.id);
+    });
+
+    await check("RSVP preserves the dialog when recovery fails", async () => {
+      await visit(attendee, route);
+      await button(attendee, "Join Event").click();
+
+      const prompt = dialog(attendee, "Confirm RSVP");
+      const rsvpPath = "**/api" + rsvp;
+      const eventPath = "**/api" + route;
+
+      await attendee.route(rsvpPath, (request) =>
+        request.fulfill({
+          status: 503,
+          json: {
+            error: { message: "Participation request failed." }
+          }
+        })
+      );
+
+      await attendee.route(eventPath, (request) =>
+        request.fulfill({
+          status: 503,
+          json: {
+            error: { message: "Recovery request failed." }
+          }
+        })
+      );
+
+      await button(prompt, "Confirm RSVP").click();
+
+      await words(
+        prompt.getByRole("alert"),
+        "Participation request failed."
+      ).waitFor();
+
+      assert.equal(await heading(attendee, fixture.title).isVisible(), true);
+      assert.equal(await button(prompt, "Confirm RSVP").isDisabled(), true);
+      assert.equal(await button(prompt, "Retry status check").isEnabled(), true);
+
+      await attendee.keyboard.press("Escape");
+      assert.equal(await prompt.isVisible(), true);
+
+      await button(prompt, "Retry status check").click();
+
+      await words(
+        prompt.getByRole("alert"),
+        "Recovery request failed."
+      ).waitFor();
+
+      assert.equal(await button(prompt, "Confirm RSVP").isDisabled(), true);
+
+      await attendee.unroute(rsvpPath);
+      await attendee.unroute(eventPath);
+
+      await button(prompt, "Retry status check").click();
+      await prompt.waitFor({ state: "hidden" });
+
+      assert.equal(await button(attendee, "Join Event").isEnabled(), true);
     });
 
     await check("a capacity conflict updates the open dialog and persists after dismissal", async () => {
@@ -462,7 +645,13 @@ async function main() {
     }
 
     assert.deepEqual(pageErrors, []);
-    assert.deepEqual(failures, [[503, "/api/users/user-alex"], [409, "/api" + rsvp]]);
+    assert.deepEqual(failures, [
+      [503, "/api/users/user-alex"],
+      [503, "/api" + rsvp],
+      [503, "/api" + route],
+      [503, "/api" + route],
+      [409, "/api" + rsvp]
+    ]);
     await writeFile(path.join(output, "results.json"), JSON.stringify({ scenarios, measurements, pageErrors, failures }, null, 2));
     console.log(scenarios.length + " event detail browser scenarios passed. Evidence in " + output);
   } finally {

@@ -95,7 +95,8 @@ describe("[Maurice] Database Integration", function () {
     expect(() => assertTestConnection({}))
       .to.throw("No verified test database connection");
   });
-    it("[Elize] returns ready when MongoDB is available", async () => {
+
+  it("[Elize] returns ready when MongoDB is available", async () => {
     const response = await request(createTestApp())
       .get("/api/ready");
 
@@ -105,13 +106,10 @@ describe("[Maurice] Database Integration", function () {
   });
 
   it("[Elize] returns 503 when the database ping fails", async () => {
-    const originalAdmin = connection.db.admin;
-
-    connection.db.admin = () => ({
-      command: async () => {
-        throw new Error("Database unavailable");
-      },
-    });
+    const originalCommand = connection.db.command;
+    connection.db.command = async () => {
+      throw new Error("Database unavailable");
+    };
 
     try {
       const response = await request(createTestApp())
@@ -120,25 +118,20 @@ describe("[Maurice] Database Integration", function () {
       expect(response.status).to.equal(503);
       expect(response.body).to.deep.equal({ status: "not ready" });
     } finally {
-      connection.db.admin = originalAdmin;
+      connection.db.command = originalCommand;
     }
   });
 
-      it("[Elize] cancels a stalled database readiness request", async () => {
-    const originalAdmin = connection.db.admin;
+  it("[Elize] cancels a stalled database readiness request", async () => {
+    const originalCommand = connection.db.command;
     let signal;
 
-    connection.db.admin = () => ({
-      command: async (_command, options) => {
-        signal = options.signal;
-
-        await new Promise((resolve, reject) => {
-          signal.addEventListener("abort", () => {
-            reject(signal.reason);
-          }, { once: true });
-        });
-      },
-    });
+    connection.db.command = async (_command, options) => {
+      signal = options.signal;
+      await new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    };
 
     try {
       const start = performance.now();
@@ -157,7 +150,7 @@ describe("[Maurice] Database Integration", function () {
         status: "not ready",
       });
     } finally {
-      connection.db.admin = originalAdmin;
+      connection.db.command = originalCommand;
     }
   });
 });

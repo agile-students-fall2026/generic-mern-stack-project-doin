@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  formatEventDate,
+  eventTimestamp, formatEventDate,
   formatEventTime,
   formatEventTimeRange,
-  formatEventTimeZone,
+  formatEventTimeZone
 } from "../src/eventFormat.js";
 
 test("event dates preserve the stored day in different viewer time zones", () => {
@@ -62,4 +62,35 @@ test("invalid or incomplete time and zone values degrade safely", () => {
   assert.equal(formatEventTimeZone("America/Los_Angeles"), "PT");
   assert.equal(formatEventTimeZone("Not/AZone"), "");
   assert.equal(formatEventTimeZone(null), "");
+});
+
+test("sorts events across different timezones chronologically", () => {
+  const losAngeles = eventTimestamp(
+    "2026-12-15", "09:00", "America/Los_Angeles"
+  );
+
+  const dubai = eventTimestamp(
+    "2026-12-15", "12:00", "Asia/Dubai"
+  );
+
+  assert.ok(dubai < losAngeles);
+});
+
+test("handles the repeated daylight saving hour consistently", () => {
+  const end = eventTimestamp(
+    "2026-11-01", "01:30", "America/New_York"
+  );
+
+  assert.equal(end, Date.parse("2026-11-01T05:30:00Z"));
+  assert.ok(end < Date.parse("2026-11-01T05:45:00Z"));
+  assert.ok(end < Date.parse("2026-11-01T06:15:00Z"));
+});
+
+test("classifies completed events using an absolute end time", () => {
+  const end = eventTimestamp(
+    "2026-12-15", "12:00", "America/New_York"
+  );
+
+  assert.equal(end <= Date.parse("2026-12-15T16:59:00Z"), false);
+  assert.equal(end <= Date.parse("2026-12-15T17:00:00Z"), true);
 });
