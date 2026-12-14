@@ -330,7 +330,10 @@ def compatible():
         compose = Path("compose.yaml").read_text()
         require(45 > int(os.environ["BASELINE_FLOOR"]), "Candidate sequence is not newer than the baseline")
         candidate = manager.pull(45, REV, digest, compose)
-        require(candidate["image_id"] == config_id and candidate["image"] == f"{IMAGE}@{digest}", "Docker image ID or pinned reference mismatch")
+        # Docker's classic image store uses the config digest; the containerd
+        # image store can use the manifest digest for this same verified image.
+        require(candidate["image_id"] in {config_id, digest} and candidate["image"] == f"{IMAGE}@{digest}", "Docker image ID or pinned reference mismatch")
+        print("Docker image ID uses the " + ("config" if candidate["image_id"] == config_id else "manifest") + " digest.")
         image = candidate["image"]
         info = subprocess.check_output(["docker", "image", "inspect", "--format", "{{.Os}}/{{.Architecture}} {{json .RepoDigests}}", image], text=True)
         require(info.startswith("linux/amd64 ") and image in json.loads(info.split(" ", 1)[1]), "Docker pull platform or exact RepoDigest mismatch")

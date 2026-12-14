@@ -1,4 +1,4 @@
-name: Verify Doin release publication only
+name: Verify existing Doin digest only
 on:
   push:
     branches: [verify/281-real-release-45]
@@ -15,7 +15,7 @@ env:
   MANAGER_SHA: c49d5cf5fc2e3e3e02ea053ae69fc06f555577613a476b02c6b24deeb43e33e0
   BASELINE_FLOOR: '30'
 jobs:
-  publish-and-audit:
+  read-only-audit:
     if: >-
       ${{ github.repository == 'agile-students-fall2026/generic-mern-stack-project-doin' &&
           github.ref == 'refs/heads/verify/281-real-release-45' &&
@@ -25,7 +25,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-      packages: write
+      packages: read
     steps:
       - name: Check out verification files
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -55,31 +55,11 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_ID/jobs" > "$RUNNER_TEMP/verified-ci-jobs.json"
           python3 "$GITHUB_WORKSPACE/verification/.github/workflows/doin-verify-release-45.py" ci
           echo 'GitHub CI run 45, pinned source, production Compose checksum and release manager checksum match.'
-      - name: Publish only after private-package and absent-tag checks
-        working-directory: tested-source
-        env:
-          GHCR_TOKEN: ${{ github.token }}
+      - name: Pin the already-published artifact, without writing to GHCR
         run: |
           set -euo pipefail
           umask 077
-          helper="$GITHUB_WORKSPACE/verification/.github/workflows/doin-verify-release-45.py"
-          python3 "$helper" preflight
-          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/doin-ghcr.XXXXXX")
-          export DOCKER_CONFIG
-          trap 'rm -rf -- "$DOCKER_CONFIG"; rm -f -- "$RUNNER_TEMP/doin-release-build.log"' EXIT
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          unset GHCR_TOKEN
-          # Replay verified API metadata for the validator subprocess, not as a GitHub event.
-          if ! metadata=$(GITHUB_EVENT_NAME=workflow_run GITHUB_EVENT_PATH="$RUNNER_TEMP/verified-event.json" \
-            bash deployment/ci-image "$CI_WORKFLOW" linux/amd64 2>"$RUNNER_TEMP/doin-release-build.log"); then
-            grep -Eci 'denied|unauthorized|manifest|permission|error' "$RUNNER_TEMP/doin-release-build.log" | sed 's/^/Build log diagnostic-line count: /' || true
-            echo '::error::The unmodified ci-image command failed; no deployment was attempted.'
-            exit 1
-          fi
-          read -r number revision digest <<< "$metadata"
-          [[ $metadata == "$number $revision $digest" && $number == 45 && $revision == "$REV" && $digest =~ ^sha256:[a-f0-9]{64}$ ]]
-          printf '%s\n' "$digest" > "$RUNNER_TEMP/verified-release-digest"
-          printf 'Published CI #45 source %s at %s.\n' "$revision" "$digest"
+          printf '%s\n' 'sha256:48cd8867c42d4072d73c282f14bfbb533f90d70f981af84b0a2dffba01e4d218' > "$RUNNER_TEMP/verified-release-digest"
       - name: Audit the exact private artifact and its release labels
         working-directory: tested-source
         env:
