@@ -13,3 +13,19 @@
 }
 
 .my-events-message[role="status"] { color: var(--doin-muted); }
+
+.my-events-group {
+  display: grid;
+  gap: var(--doin-space-sm);
+  min-width: 0;
+}
+
+.my-events-group-title {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.my-events-group-empty {
+  color: var(--doin-muted);
+  font-size: .875rem;
+}

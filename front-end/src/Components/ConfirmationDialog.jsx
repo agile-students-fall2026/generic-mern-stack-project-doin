@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef } from "react";
 export default function ConfirmationDialog({
   action, pending, disabled, error, onConfirm, onDismiss, fallbackFocusRef,
   outcomeUnknown = false, onRetry,
+  allowUnknownDismiss = false,
 }) {
   const dialogRef = useRef(null);
   const confirmRef = useRef(null);
@@ -26,11 +27,19 @@ export default function ConfirmationDialog({
     }
   }, [open, destructive]);
 
+  useLayoutEffect(() => {
+    if (open && outcomeUnknown && !pending && allowUnknownDismiss) {
+      dismissRef.current?.focus();
+    }
+  }, [open, outcomeUnknown, pending, allowUnknownDismiss]);
+
   function didClose(event) {
     if (event.currentTarget.open) return;
     const opener = openerRef.current;
     openerRef.current = null;
-    if (opener && (!opener.isConnected || opener.matches(":disabled"))) {
+    if (opener?.isConnected && !opener.matches(":disabled")) {
+      opener.focus({ preventScroll: true });
+    } else {
       fallbackFocusRef?.current?.focus({ preventScroll: true });
     }
     if (open) onDismiss();
@@ -43,7 +52,9 @@ export default function ConfirmationDialog({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       onCancel={(event) => {
-        if (pending || outcomeUnknown) event.preventDefault();
+        if (pending || (outcomeUnknown && !allowUnknownDismiss)) {
+          event.preventDefault();
+        }
       }}
       onClose={didClose}
     >
@@ -59,7 +70,7 @@ export default function ConfirmationDialog({
             type="button"
             className="doin-button doin-button--secondary"
             ref={dismissRef}
-            disabled={pending || outcomeUnknown}
+            disabled={pending || (outcomeUnknown && !allowUnknownDismiss)}
             onClick={() => dialogRef.current.close()}
           >
             {action?.dismissLabel}

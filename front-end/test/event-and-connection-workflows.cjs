@@ -209,6 +209,12 @@ async function main() {
       const replaced = await action(host.page, "PATCH", eventRoute, 200, () => button(host.page, "Save changes").click());
       assert.equal(replaced.capacity, 4);
       assert.equal(replaced.imageUrl, created.imageUrl);
+      await visit(guest.page, eventRoute, title);
+      await button(guest.page, "Leave Event").waitFor();
+
+      const refreshed = await api(guest.context, "GET", eventRoute, 200);
+      assert.equal(refreshed.capacity, 4);
+      assert.ok(refreshed.attendeeIds.includes(guest.id));
       await api(guest.context, "PATCH", eventRoute, 403, guest.id, { capacity: 10 });
     });
 
@@ -263,10 +269,55 @@ async function main() {
       await button(prompt, "Retry status check").waitFor();
 
       assert.equal(await button(prompt, "Cancel Event").isDisabled(), true);
-      assert.equal(await button(prompt, "Keep event").isDisabled(), true);
+      assert.equal(await button(prompt, "Keep event").isDisabled(), false);
       assert.equal(await cancellationRequests, 1);
 
       await heading(host.page, title).waitFor();
+
+      // Verify that Escape dismisses the dialog.
+      await host.page.keyboard.press("Escape");
+      await prompt.waitFor({ state: "hidden" });
+
+      const cancelButton = button(host.page, "Cancel Event: " + title);
+
+      assert.equal(
+        await cancelButton.evaluate((element) => element === document.activeElement),
+        true
+      );
+
+      // Reopen without allowing another cancellation request.
+      await cancelButton.click();
+      await button(prompt, "Retry status check").waitFor();
+
+      assert.equal(await button(prompt, "Cancel Event").isDisabled(), true);
+
+      // Verify recovery after another failed status check.
+      await button(prompt, "Retry status check").click();
+      await button(prompt, "Retry status check").waitFor();
+
+      assert.equal(await button(prompt, "Cancel Event").isDisabled(), true);
+      assert.equal(await cancellationRequests, 1);
+
+      await host.page.waitForFunction(() => {
+        const focused = document.activeElement;
+        return focused?.textContent.trim() === "Keep event" &&
+          !focused.disabled;
+});
+
+      // Verify dismissal using the button.
+      await button(prompt, "Keep event").click();
+      await prompt.waitFor({ state: "hidden" });
+
+      assert.equal(
+        await cancelButton.evaluate((element) => element === document.activeElement),
+        true
+      );
+
+      // Recover the confirmed cancellation.
+      await cancelButton.click();
+      await button(prompt, "Retry status check").waitFor();
+
+      assert.equal(await button(prompt, "Cancel Event").isDisabled(), true);
 
       await host.page.unroute(apiRoute);
       await button(prompt, "Retry status check").click();

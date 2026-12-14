@@ -150,7 +150,7 @@ function SessionRoutes() {
         <Route
           path="/discover"
           element={
-            <DiscoverPeople refreshKey={refreshKey} userId={userId} relationships={relationships} />
+            <DiscoverPeople refreshKey={refreshKey} userId={userId} relationships={relationships} currentUserInterests={user?.interests ?? []} />
           }
         />
         <Route

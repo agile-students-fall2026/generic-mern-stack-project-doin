@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { getEvent } from "../api";
 import ConfirmationDialog from "../Components/ConfirmationDialog";
@@ -6,17 +6,20 @@ import EventCard from "../Components/EventCard";
 import EventsTabs from "../Components/EventsTabs";
 import Icon from "../Components/Icon";
 import { cancelEventAction } from "../eventActions";
+import { eventTimestamp } from "../eventFormat";
 import "../styles/MyEvents.css";
 import useSubmission from "../useSubmission";
 import useToast from "../useToast";
 import { useOrigin } from "../viewHistory";
+
 
 export default function MyEvents({ events, currentUser, loading, refreshing, error, onChange }) {
   const origin = useOrigin();
   const [params, setParams] = useSearchParams();
   const activeTab = params.get("tab") === "hosting" ? "hosting" : "joined";
   const [cancelTarget, setCancelTarget] = useState(null);
-  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
+  const [unknownIds, setUnknownIds] = useState([]);
+  const outcomeUnknown = unknownIds.includes(cancelTarget?.id);
   const [cancelledIds, setCancelledIds] = useState([]);
   const headingRef = useRef(null);
   const showSuccess = useToast();
@@ -25,7 +28,9 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
   const stillHosting = events?.some((event) => event.id === cancelTarget?.id);
 
   function finishCancellation(event) {
-    setOutcomeUnknown(false);
+    setUnknownIds((previous) =>
+      previous.filter((id) => id !== cancelTarget.id)
+    );
 
     if (event.status === "cancelled") {
       setCancelledIds((previous) => [...previous, event.id]);
@@ -49,7 +54,13 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
         try {
           return await getEvent(cancelTarget.id, signal);
         } catch (recoveryError) {
-          if (!signal.aborted) setOutcomeUnknown(true);
+          if (!signal.aborted) {
+            setUnknownIds((previous) =>
+              previous.includes(cancelTarget.id)
+                ? previous
+                : [...previous, cancelTarget.id]
+            );
+          }
           throw recoveryError;
         }
       }
@@ -65,13 +76,49 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
   const userId = currentUser?.id;
   const joinedEvents = events?.filter((event) => userId && event.organizerId !== userId && event.attendeeIds?.includes(userId)) ?? [];
   const hostingEvents = events?.filter(
-  (event) =>
-    userId &&
-    event.organizerId === userId &&
-    !cancelledIds.includes(event.id)
-) ?? [];
+    (event) =>
+      userId &&
+      event.organizerId === userId &&
+      !cancelledIds.includes(event.id)
+  ) ?? [];
   const hosting = activeTab === "hosting";
   const displayedEvents = hosting ? hostingEvents : joinedEvents;
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    const updateNow = () => setNow(Date.now());
+    updateNow();
+
+    const timer = setInterval(updateNow, 1000);
+
+    window.addEventListener("focus", updateNow);
+    document.addEventListener("visibilitychange", updateNow);
+
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", updateNow);
+      document.removeEventListener("visibilitychange", updateNow);
+    };
+  }, [refreshing, activeTab]);
+
+  const isPastEvent = (event) =>
+    eventTimestamp(
+      event.date,
+      event.endTime,
+      event.timezone || "America/New_York"
+    ) <= now;
+
+  const compareEvents = (a, b) =>
+    eventTimestamp(a.date, a.startTime, a.timezone || "America/New_York") -
+    eventTimestamp(b.date, b.startTime, b.timezone || "America/New_York");
+
+  const upcomingEvents = displayedEvents
+    .filter((event) => !isPastEvent(event))
+    .sort(compareEvents);
+
+  const pastEvents = displayedEvents
+    .filter(isPastEvent)
+    .sort((a, b) => compareEvents(b, a));
   const waiting = loading || (refreshing && displayedEvents.length === 0);
 
   return (
@@ -117,30 +164,43 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
         )}
         {!waiting && (!error || displayedEvents.length > 0) && (
           displayedEvents.length > 0
-            ? displayedEvents.map((event) => (
-              <EventCard key={event.id} event={event} className="my-event-card" from={activeTab}>
-                {hosting && (
-                  <>
-                    <Link
-                      className="doin-button doin-button--secondary my-event-edit-link"
-                      to={`/events/${encodeURIComponent(event.id)}/edit?from=hosting`}
-                      state={origin}
-                      aria-label={`Edit Event: ${event.title}`}
-                    >
-                      Edit Event
-                    </Link>
-                    <button type="button" className="doin-button doin-button--danger-outline"
-                      aria-label={`Cancel Event: ${event.title}`}
-                      onClick={(click) => {
-                        click.currentTarget.focus({ preventScroll: true });
-                        cancellation.setError("");
-                        setCancelTarget(event);
-                      }}>
-                      Cancel Event
-                    </button>
-                  </>
+            ? [
+              ["Upcoming events", upcomingEvents],
+              ["Past events", pastEvents],
+            ].map(([label, list]) => (
+              <div className="my-events-group" key={label}>
+                <h2 className="my-events-group-title">{label}</h2>
+                {list.length === 0 && (
+                  <p className="my-events-group-empty">
+                    No {label.toLowerCase()}.
+                  </p>
                 )}
-              </EventCard>
+                {list.map((event) => (
+                  <EventCard key={event.id} event={event} className="my-event-card" from={activeTab}>
+                    {hosting && (
+                      <>
+                        <Link
+                          className="doin-button doin-button--secondary my-event-edit-link"
+                          to={`/events/${encodeURIComponent(event.id)}/edit?from=hosting`}
+                          state={origin}
+                          aria-label={`Edit Event: ${event.title}`}
+                        >
+                          Edit Event
+                        </Link>
+                        <button type="button" className="doin-button doin-button--danger-outline"
+                          aria-label={`Cancel Event: ${event.title}`}
+                          onClick={(click) => {
+                            click.currentTarget.focus({ preventScroll: true });
+                            cancellation.setError("");
+                            setCancelTarget(event);
+                          }}>
+                          Cancel Event
+                        </button>
+                      </>
+                    )}
+                  </EventCard>
+                ))}
+              </div>
             ))
             : <p className="my-events-message" role="status">
               {hosting ? "You haven't created any events yet." : "You haven't joined any events yet."}
@@ -162,9 +222,8 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
               : "")
         }
         onConfirm={confirmCancellation}
-        onDismiss={() => {
-          if (!outcomeUnknown) setCancelTarget(null);
-        }}
+        allowUnknownDismiss
+        onDismiss={() => setCancelTarget(null)}
         fallbackFocusRef={headingRef}
       />
     </main>

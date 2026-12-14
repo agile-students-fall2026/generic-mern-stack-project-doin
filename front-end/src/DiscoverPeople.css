@@ -42,3 +42,48 @@
 }
 
 .discover .person-info h2 { font-size: 1rem; font-weight: 700; }
+
+
+.discover .person-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.discover .person-interests {
+  line-height: 1.5;
+}
+
+.discover .shared-interest-label {
+  display: block;
+  color: var(--doin-brand-ink);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.discover .shared-interests {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.discover .shared-interest {
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: var(--doin-lavender);
+  color: var(--doin-brand-ink);
+  font-weight: 600;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.discover .other-interests {
+  display: block;
+  margin-top: 4px;
+  color: var(--doin-muted);
+  overflow-wrap: anywhere;
+}
+
+.discover .no-shared-interests {
+  display: block;
+  color: var(--doin-muted);
+}
