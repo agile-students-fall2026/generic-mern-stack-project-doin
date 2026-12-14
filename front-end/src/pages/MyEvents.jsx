@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { getEvent } from "../api";
 import ConfirmationDialog from "../Components/ConfirmationDialog";
 import EventCard from "../Components/EventCard";
 import EventsTabs from "../Components/EventsTabs";
@@ -15,31 +16,60 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
   const [params, setParams] = useSearchParams();
   const activeTab = params.get("tab") === "hosting" ? "hosting" : "joined";
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
+  const [cancelledIds, setCancelledIds] = useState([]);
   const headingRef = useRef(null);
   const showSuccess = useToast();
   const cancellation = useSubmission();
   const action = cancelTarget ? cancelEventAction(cancelTarget.title) : null;
   const stillHosting = events?.some((event) => event.id === cancelTarget?.id);
 
+  function finishCancellation(event) {
+    setOutcomeUnknown(false);
+
+    if (event.status === "cancelled") {
+      setCancelledIds((previous) => [...previous, event.id]);
+      setCancelTarget(null);
+      onChange();
+      showSuccess(action.success);
+    } else {
+      cancellation.setError("The event was not canceled.");
+    }
+  }
+
   function confirmCancellation() {
+    if (cancellation.pending || outcomeUnknown) return;
+
     cancellation.submit(async (signal) => {
       try {
         return await action.send(cancelTarget.id, signal);
       } catch (error) {
-        if (!signal.aborted) {
-          onChange();
+        if (signal.aborted) throw error;
+
+        try {
+          return await getEvent(cancelTarget.id, signal);
+        } catch (recoveryError) {
+          if (!signal.aborted) setOutcomeUnknown(true);
+          throw recoveryError;
         }
-        throw error;
       }
-    }, () => {
-      setCancelTarget(null);
-      onChange();
-      showSuccess(action.success);
-    });
+    }, finishCancellation);
+  }
+
+  function retryStatus() {
+    cancellation.submit(
+      (signal) => getEvent(cancelTarget.id, signal),
+      finishCancellation
+    );
   }
   const userId = currentUser?.id;
   const joinedEvents = events?.filter((event) => userId && event.organizerId !== userId && event.attendeeIds?.includes(userId)) ?? [];
-  const hostingEvents = events?.filter((event) => userId && event.organizerId === userId) ?? [];
+  const hostingEvents = events?.filter(
+  (event) =>
+    userId &&
+    event.organizerId === userId &&
+    !cancelledIds.includes(event.id)
+) ?? [];
   const hosting = activeTab === "hosting";
   const displayedEvents = hosting ? hostingEvents : joinedEvents;
   const waiting = loading || (refreshing && displayedEvents.length === 0);
@@ -63,15 +93,29 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
             aria-controls="my-events-results"
             onClick={() => setParams({ tab: type }, { replace: true })}
           >
-            {label}{!loading && !error && ` (${list.length})`}
+            {label}{!loading && (!error || events) && ` (${list.length})`}
           </button>
         ))}
       </div>
 
       <section id="my-events-results" className="my-events-list" aria-label={hosting ? "Hosting events" : "Joined events"}>
         {!error && waiting && <p role="status">Loading your events...</p>}
-        {error && <p role="alert" className="doin-field-error my-events-message">{error}</p>}
-        {!waiting && !error && (
+        {error && (
+          <div>
+            <p role="alert" className="doin-field-error my-events-message">
+              {error}
+            </p>
+            <button
+              type="button"
+              className="doin-button doin-button--secondary"
+              disabled={refreshing}
+              onClick={onChange}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+        {!waiting && (!error || displayedEvents.length > 0) && (
           displayedEvents.length > 0
             ? displayedEvents.map((event) => (
               <EventCard key={event.id} event={event} className="my-event-card" from={activeTab}>
@@ -103,9 +147,26 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
             </p>
         )}
       </section>
-      <ConfirmationDialog action={action} pending={cancellation.pending} disabled={!stillHosting}
-        error={cancellation.error || (action && !stillHosting ? "This event is no longer available." : "")}
-        onConfirm={confirmCancellation} onDismiss={() => setCancelTarget(null)} fallbackFocusRef={headingRef} />
+      <ConfirmationDialog
+        action={action}
+        pending={cancellation.pending}
+        disabled={!stillHosting}
+        outcomeUnknown={outcomeUnknown}
+        onRetry={retryStatus}
+        error={
+          outcomeUnknown
+            ? "Unable to confirm cancellation. Retry the status check."
+            : cancellation.error ||
+            (action && !stillHosting
+              ? "This event is no longer available."
+              : "")
+        }
+        onConfirm={confirmCancellation}
+        onDismiss={() => {
+          if (!outcomeUnknown) setCancelTarget(null);
+        }}
+        fallbackFocusRef={headingRef}
+      />
     </main>
   );
 }

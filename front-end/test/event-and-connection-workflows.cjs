@@ -246,7 +246,32 @@ async function main() {
       await button(host.page, "Cancel Event: " + title).click();
       const prompt = host.page.getByRole("dialog", { name: "Cancel this event?" });
       await button(prompt, "Keep event").waitFor();
-      await action(host.page, "DELETE", eventRoute, 200, () => button(prompt, "Cancel Event").click());
+      const apiRoute = "**/api" + eventRoute;
+      let cancellationRequests = 0;
+
+      await host.page.route(apiRoute, async (route) => {
+        if (route.request().method() === "DELETE") {
+          cancellationRequests++;
+          await route.fetch();
+          await route.abort();
+        } else {
+          await route.abort();
+        }
+      });
+
+      await button(prompt, "Cancel Event").click();
+      await button(prompt, "Retry status check").waitFor();
+
+      assert.equal(await button(prompt, "Cancel Event").isDisabled(), true);
+      assert.equal(await button(prompt, "Keep event").isDisabled(), true);
+      assert.equal(await cancellationRequests, 1);
+
+      await heading(host.page, title).waitFor();
+
+      await host.page.unroute(apiRoute);
+      await button(prompt, "Retry status check").click();
+
+      assert.equal(await cancellationRequests, 1);
       await dismissToast(host.page, "Event canceled.");
       await text(host.page, "You haven't created any events yet.").waitFor();
       await reenter(guest.page);
