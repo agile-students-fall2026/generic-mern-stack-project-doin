@@ -47,8 +47,8 @@ Finding people who share your hobbies can be difficult, particularly when moving
 Use Node.js **22.22.0 or newer**, npm, and access to the team's MongoDB Atlas cluster. Install dependencies from the repository root.
 
 ```bash
-npm --prefix front-end install
-npm --prefix back-end install --package-lock=false
+npm --prefix front-end ci
+npm --prefix back-end ci
 ```
 
 Set up the backend environment before starting Express. Run the API and Vite in separate terminals from the repository root. [Environment configuration](#environment-configuration)
@@ -74,6 +74,99 @@ npm --prefix back-end start
 
 With the default API port, open `http://localhost:5000` and include that origin in `APP_ALLOWED_ORIGINS`. A production deployment uses `NODE_ENV=production`, a separate database and signing key, and the exact HTTPS application origin.
 
+### Production image
+
+Build from the repository root with a local Linux Docker engine. The Dockerfile pins the Node base image, and `npm ci` installs the versions recorded in each application's lockfile. Express serves the built React app, `/api`, and `/static` in one container.
+
+```bash
+docker build -t doin:local .
+```
+
+Supply `MONGODB_URI`, `JWT_SECRET`, and `APP_ALLOWED_ORIGINS` at runtime. Keep production values in private configuration outside the repository. The image defaults to production mode and Express uses port 5000 by default. Bind Express to `0.0.0.0` inside the container and publish the port only on host loopback for local verification.
+
+For a local smoke test, use a fresh MongoDB container on a private Docker network. Run the following in Bash. The temporary signing key and database are only for this smoke test.
+
+```bash
+docker network create doin-smoke
+docker run -d --rm --name doin-smoke-db --network doin-smoke mongo:8
+JWT_SECRET="$(openssl rand -hex 32)" docker run -d --name doin-smoke-app \
+  --network doin-smoke -p 127.0.0.1:5000:5000 \
+  -e APP_LISTEN_HOST=0.0.0.0 -e APP_ALLOWED_ORIGINS=https://doin.example \
+  -e MONGODB_URI=mongodb://doin-smoke-db:27017/doin_smoke -e JWT_SECRET doin:local
+
+curl -fsS --retry 15 --retry-all-errors --retry-delay 1 --retry-max-time 30 \
+  --max-time 5 http://127.0.0.1:5000/api/health
+curl -fsS --max-time 5 http://127.0.0.1:5000/ | grep -F 'id="root"'
+curl -fsS --max-time 5 http://127.0.0.1:5000/static/images/event-default.svg | grep -m1 '<svg'
+docker exec doin-smoke-app id -u
+docker stop -t 10 doin-smoke-app
+docker inspect -f '{{.State.ExitCode}}' doin-smoke-app
+docker rm doin-smoke-app
+docker stop doin-smoke-db
+docker network rm doin-smoke
+```
+
+Expect a nonzero UID and exit code `0` after the bounded stop. The HTTP checks cover public routes. Browser sign-in in production requires HTTPS for the session cookie.
+
+### Production with Docker Compose (#281)
+
+The supported production setup is native Linux Docker Engine 28 or newer on the Droplet, with Docker Compose 2.30 or newer for raw runtime env files. Compose builds the production Dockerfile, which runs Express as the image's `node` user. Express listens on `0.0.0.0:5000` in the container. Host Nginx uses `http://127.0.0.1:5000` and terminates HTTPS. Use Docker Desktop for local testing only. [Proxy trust boundary](docs/authentication-conventions.md#nginx-reverse-proxy)
+
+Create a private file outside the checkout, for example `/etc/doin/compose.env`, with mode `0600` and ownership restricted to the deployment operator. Set `MONGODB_URI`, `JWT_SECRET`, and `APP_ALLOWED_ORIGINS` as literal, unquoted `KEY=value` lines. Compose supplies production mode, the bind address, port, and proxy peer. Use `config --quiet` for validation because rendered config and container inspection can display runtime values. [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/) · [Compose environment files](https://docs.docker.com/reference/compose-file/services/#env_file)
+
+```bash
+export DOIN_ENV_FILE=/etc/doin/compose.env
+docker compose config --quiet
+docker compose build app
+```
+
+`docker compose stop app` sends SIGTERM and allows 30 seconds for Express to close HTTP and MongoDB. `docker compose start --wait app` starts the existing container. Run `docker compose up -d --no-build --wait` after editing the runtime file so Compose can recreate the container with the new values. The `unless-stopped` policy restarts an exited container unless it was deliberately stopped. The health check reports HTTP liveness. Database-aware readiness and the release smoke tests are tracked in [#279](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/279).
+
+#### Droplet cutover
+
+1. Build the approved revision before the service window. Check that `172.30.250.0/29` is free in the host's LAN, VPN, and Docker routes. If the subnet needs to move, keep the configured peer equal to the bridge gateway and verify the observed peer during cutover. Keep the existing Nginx forwarding overrides and port 5000 firewall policy. [Nginx and proxy trust](docs/authentication-conventions.md#nginx-reverse-proxy)
+2. Keep the same scoped Atlas URI, JWT signing key, and HTTPS origin in the private Compose file so existing data and sessions survive. Preserve the previous release, systemd unit, and its private environment for rollback. Set `unit` to the installed Doin service name and record both states in the cutover notes for use after a reboot or reconnect.
+
+   ```bash
+   unit=doin.service  # Replace with the installed Doin service name.
+   sudo systemctl show -p ActiveState -p UnitFileState "$unit"
+   ```
+
+   The steps below cover `active` or `inactive` with `enabled` or `disabled`. Resolve any other state before starting the cutover so it can be restored accurately. [systemctl reference](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)
+
+3. In the approved service window, stop and disable the old unit. Verify `ActiveState=inactive` and `UnitFileState=disabled`, and confirm port 5000 has no listener and the loopback health request cannot connect before starting Compose. Stop the cutover if these checks fail.
+
+   ```bash
+   sudo systemctl disable --now "$unit"
+   sudo systemctl show -p ActiveState -p UnitFileState "$unit"
+   sudo ss -ltnp 'sport = :5000'
+   ```
+
+4. Start Compose and run the production checks before sign-off. Verify the actual Nginx socket peer on the app bridge, direct upstream isolation from unrelated containers and external clients, forwarding-header replacement, separate client quotas, HTTPS health, session restoration, and an Atlas-backed workflow. If the peer or isolation checks fail, abort cutover, roll back, and reassess the network configuration. Roll back if the other release checks fail as well. [Production security verification](back-end/TESTING.md#digitalocean-verification-267)
+
+   ```bash
+   docker compose up -d --no-build --wait --wait-timeout 60
+   docker compose ps app
+   docker compose port app 5000
+   docker compose logs --tail 50 app
+   curl -fsS http://127.0.0.1:5000/api/health
+   ```
+
+5. Reboot the Droplet during the approved window. After reconnecting, reload `DOIN_ENV_FILE` in the shell and rerun `systemctl show`, `ss`, `docker compose ps app`, and `docker compose port app 5000`. Verify the old unit is still inactive and disabled, Compose came up healthy without a manual start, and the only port 5000 upstream is the Compose mapping on `127.0.0.1`. Repeat the HTTPS health, session restoration, and port isolation checks. [Docker restart policies](https://docs.docker.com/engine/containers/start-containers-automatically/)
+
+#### Rollback to systemd
+
+Run `docker compose stop app`, then use `docker compose ps --all app`, `sudo ss -ltnp 'sport = :5000'`, and the loopback health request to confirm the container is stopped and the port is free before restoring the old unit. Use the preserved release, unit, and private environment with the recorded states:
+
+- Restore boot activation with `sudo systemctl enable "$unit"` if it was enabled, or `sudo systemctl disable "$unit"` if it was disabled.
+- Restore runtime state with `sudo systemctl start "$unit"` if it was active, or `sudo systemctl stop "$unit"` if it was inactive.
+
+Check `systemctl show` against the saved states. If the unit was active, confirm systemd's Express process is the sole listener on `127.0.0.1:5000` and rerun the HTTPS health and session checks. If it was inactive, confirm the port is free. At the next approved reboot, verify that only the restored owner can listen on port 5000, that boot behavior matches the restored enablement, and that Compose remains stopped.
+
+For a local Compose smoke test, use a temporary runtime file with a fresh signing key and a disposable MongoDB instance reachable from the Compose bridge. Use a replica set for login that replaces an active session. Point a local HTTPS reverse proxy at the published loopback port and set `APP_ALLOWED_ORIGINS` to that exact HTTPS origin. Production Compose has a single app service and uses Atlas for persistence.
+
+The inactive Part B tools and activation requirements are documented in the [release runbook](docs/continuous-deployment.md).
+
 ## Back-end development
 
 ### Environment configuration
@@ -87,6 +180,7 @@ Create private `back-end/.env` and `back-end/.env.test` files from the template 
 | `NODE_ENV` | `development` by default. Set `test` for Atlas test runs and `production` for deployments. Set `development` explicitly for seeding. |
 | `PORT` | Backend HTTP port, 5000 by default when unset. Use `0` to request an ephemeral port. |
 | `APP_LISTEN_HOST` | Optional IPv4 or IPv6 listen address. Omit it to use Node's default listener. Set `127.0.0.1` for the Droplet's systemd deployment. |
+| `APP_TRUST_PROXY_IP` | Optional production proxy peer override, limited to one private IPv4 address or `127.0.0.1`. Leave it unset for systemd. Compose sets it to the bridge gateway. |
 | `MONGODB_URI` | Required for development and production. Use the URI for that environment. Development seeding requires the database name `doin_dev`. |
 | `TEST_MONGODB_URI` | Required in test mode. Explicitly name `doin_test` or `doin_test_<name>` in the URI. |
 | `JWT_SECRET` | Exactly 64 hexadecimal characters for the Express app. Use an independent signing key in each environment. |
