@@ -1105,6 +1105,64 @@ await check("[Maurice] Connection lifecycle matches backend records", async () =
 
 
 
+await check("[Maurice] My Events retains cards during refresh", async () => {
+  const page = await setUpPage(
+    browser, errors, "user-alex", "America/New_York"
+  );
+
+  await page.bringToFront();
+  await visit(page, "/my-events?tab=hosting", "My Events");
+
+  const event = heading(page, "Tennis Meetup");
+  await event.waitFor();
+
+  const pattern = "**/api/users/user-alex/events";
+
+  let release;
+
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+
+  const hold = async (route) => {
+    const response = await route.fetch();
+
+    await held;
+
+    await route.fulfill({ response });
+  };
+
+  await page.route(pattern, hold);
+
+  const indicator = page.getByText(
+    "Refreshing your events...",
+    { exact: true }
+  );
+
+  try {
+    await Promise.all([
+      page.waitForRequest(pattern),
+      foreground(page)
+    ]);
+
+    await indicator.waitFor();
+
+    assert.equal(await event.isVisible(), true);
+
+    release();
+
+    await indicator.waitFor({ state: "hidden" });
+    await event.waitFor();
+  } finally {
+    release();
+
+    await page.unrouteAll({ behavior: "wait" });
+    await page.context().close();
+  }
+});
+
+
+
     assert.deepEqual(errors, []);
     await writeFile(path.join(output, "manifest.json"), JSON.stringify({
       browser: browser.version(), geographicCount, scenarios, screenshots, errors,

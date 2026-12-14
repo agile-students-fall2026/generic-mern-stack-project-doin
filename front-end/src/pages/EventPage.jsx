@@ -49,6 +49,7 @@ export default function EventPage({ currentUser, refreshKey }) {
       onEventChange={eventData.replace}
       onConflict={eventData.invalidate}
       refreshKey={refreshKey}
+      refreshing={eventData.refreshing}
     />
   );
 }

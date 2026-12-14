@@ -42,6 +42,7 @@ export default function PersonProfile({ currentUser, relationships, refreshKey, 
 
   return (
     <PersonDetails person={person} onBack={onBack} backLabel={backLabel} backAriaLabel={`Back to ${backLabel}`} headingRef={fallbackFocus}>
+      {personData.refreshing && (<p role="status">Refreshing profile...</p>)}
       {!confirmDisconnect && actionError && <p role="alert">{actionError}</p>}
       {!confirmDisconnect && pendingMessage && (<p role="status">{pendingMessage}</p>)}
       {(loading || refreshing) && !error && (

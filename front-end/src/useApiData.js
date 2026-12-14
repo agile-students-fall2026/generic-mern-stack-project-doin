@@ -40,14 +40,30 @@ export default function useApiData(key, load, refreshKey, delay = 0) {
     setResult({ key, revision, refreshKey, data, error: "" });
   }
 
-  const current = key !== null && result?.key === key ? result : null;
-  return {
-    data: current?.data,
-    error: current?.error ?? "",
-    loading: key !== null && !current,
-    refreshing: Boolean(current && (current.refreshKey !== refreshKey || current.revision !== revision)),
-    invalidated: Boolean(current && current.revision !== revision),
-    invalidate,
-    replace,
-  };
+  const current = key !== null && result?.key === key
+  ? result
+  : null;
+
+const refreshing = Boolean(
+  current &&
+  (current.refreshKey !== refreshKey ||
+    current.revision !== revision)
+);
+
+const loading = key !== null && (
+  !current ||
+  (refreshing && current.data === undefined)
+);
+
+return {
+  data: current?.data,
+  error: refreshing ? "" : current?.error ?? "",
+  loading,
+  refreshing,
+  invalidated: Boolean(
+    current && current.revision !== revision
+  ),
+  invalidate,
+  replace,
+};
 }

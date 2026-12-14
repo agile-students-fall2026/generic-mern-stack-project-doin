@@ -73,6 +73,7 @@ export default function Connections({ userId, relationships, refreshKey }) {
     person.id !== userId && !connectedIds.has(person.id) && !incomingIds.has(person.id) && !outgoingIds.has(person.id)
   ).slice(0, 3);
   const loading = relationships.loading || directory.loading || requestProfiles.loading;
+  const checking = refreshing || directory.refreshing || requestProfiles.refreshing;
 
   function actionProps(id, type) {
     return { disabled: busy, "aria-busy": pendingAction?.id === id && pendingAction?.type === type };
@@ -99,9 +100,7 @@ export default function Connections({ userId, relationships, refreshKey }) {
   </div>
 )}
 
-{!error && refreshing && (
-  <p role="status">Checking connection status...</p>
-)}
+{!error && !loading && checking && ( <p role="status">Checking connection status...</p>)}
      {pendingMessage && ( <p className="connection-message" role="status">{pendingMessage} </p>)}
       {!error && loading && <p role="status">Loading connections...</p>}
       {!error && !loading && data && (
@@ -144,7 +143,7 @@ export default function Connections({ userId, relationships, refreshKey }) {
 
           <section className="connections-section">
             <h2>Outgoing requests</h2>
-            {sentPeople.length === 0 && <p className="connection-empty">No sent requests yet.</p>}
+            {sentPeople.length === 0 &&  !refreshing &&  <p className="connection-empty">No sent requests yet.</p>}
             {sentPeople.map((person) => (
               <ConnectionCard person={person} kind="outgoing" key={person.id}>
                 <button
@@ -161,9 +160,11 @@ export default function Connections({ userId, relationships, refreshKey }) {
 
           <section className="connections-section">
             <h2>Accepted connections</h2>
-            {connectedUsers.length === 0 && (refreshing
-              ? <p role="status">Checking for connections...</p>
-              : <p className="connection-empty">No accepted connections yet.</p>)}
+           {connectedUsers.length === 0 && !refreshing && (
+            <p className="connection-empty">
+              No accepted connections yet.
+            </p>
+          )}
             {connectedUsers.map((user) => (
               <ConnectionCard person={user} kind="accepted" key={user.id} />
             ))}
@@ -171,7 +172,11 @@ export default function Connections({ userId, relationships, refreshKey }) {
 
           <section className="connections-section">
             <h2>Suggested People</h2>
-            {!directory.error && !suggestedUsers.length && <p className="connection-empty">No suggestions right now.</p>}
+            {!directory.error && !checking && !suggestedUsers.length && (
+  <p className="connection-empty">
+    No suggestions right now.
+  </p>
+)}
             {suggestedUsers.map((user) => (
               <ConnectionCard person={user} kind="suggested" key={user.id}>
                 <button
