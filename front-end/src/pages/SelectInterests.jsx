@@ -6,12 +6,14 @@ import { useInterestCatalog } from "../useCatalog";
 import useSubmission from "../useSubmission";
 import "./Auth.css";
 import "./SelectInterests.css";
+import useToast from "../useToast";
 
 export default function SelectInterests({ user, onUserChange }) {
   const [selectedInterests, setSelectedInterests] = useState(user.interests);
   const catalog = useInterestCatalog();
   const { pending, error, setError, submit } = useSubmission();
   const navigate = useNavigate();
+  const showToast = useToast();
 
   function toggleInterest(interest) {
     setError("");
@@ -21,16 +23,20 @@ export default function SelectInterests({ user, onUserChange }) {
         : [...previous, interest],
     );
   }
-
   function handleNext() {
-    submit(
-      (signal) => saveInterests(user.id, selectedInterests, signal),
-      (updatedUser) => {
-        onUserChange(updatedUser);
-        navigate("/setup-profile");
-      },
-    );
-  }
+  submit(
+    (signal) => saveInterests(
+      user.id,
+      selectedInterests,
+      signal
+    ),
+    (updatedUser) => {
+      onUserChange(updatedUser);
+      showToast("Interest preferences saved.");
+      navigate("/setup-profile");
+    },
+  );
+}
 
   return (
     <main className="interests-page">

@@ -33,6 +33,8 @@ import AuthProvider from "./AuthProvider";
 import useApiData from "./useApiData";
 import useRelationships from "./useRelationships";
 import { signedInPath } from "./useSession";
+import { useEffect } from "react";
+import useToast from "./useToast";
 
 function loadMyEvents(userId, signal) {
   return getUserEvents(userId, undefined, signal);
@@ -65,6 +67,13 @@ function AppRoutes() {
 function SessionRoutes() {
   const { session, restoreSession, updateSessionUser, foregroundRevision } = useAuth();
   const { user } = session;
+  const showToast = useToast();
+
+useEffect(() => {
+  if (session.authNotice) {
+    showToast(session.authNotice);
+  }
+}, [session.authNotice, showToast]);
   const location = useLocation();
   const refreshKey = `${location.key}:${foregroundRevision}`;
   const sessionDestination = user ? signedInPath(user) : session.afterLogout ? "/" : "/login";

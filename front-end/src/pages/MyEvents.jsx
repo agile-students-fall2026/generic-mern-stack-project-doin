@@ -90,22 +90,6 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
     </button>
   </div>
 )}
-
-{error && (
-  <div className="my-events-message">
-    <p role="alert" className="doin-field-error">
-      {error}
-    </p>
-
-    <button
-      type="button"
-      className="doin-button doin-button--secondary"
-      onClick={onChange}
-    >
-      Retry events
-    </button>
-  </div>
-)}
         {!waiting && !error && (
           displayedEvents.length > 0
             ? displayedEvents.map((event) => (

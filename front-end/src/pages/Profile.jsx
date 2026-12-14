@@ -1,4 +1,4 @@
-import { useState } from "react";
+import useToast from "../useToast";
 import { Link } from "react-router";
 import { getUserById } from "../api";
 import { useAuth } from "../AuthContext";
@@ -8,19 +8,21 @@ import useApiData from "../useApiData";
 
 export default function Profile({ userId, refreshKey }) {
   const { logout, authPending } = useAuth();
-  const [logoutError, setLogoutError] = useState("");
+  const showToast = useToast();
   const { data: profile, loading,refreshing, error, invalidate } = useApiData(userId, getUserById, refreshKey);
 
   async function handleLogout() {
-    if (authPending) return;
-    setLogoutError("");
-    try {
-      await logout();
-    } catch (failure) {
-      setLogoutError(failure.message);
-    }
-  }
+  if (authPending) return;
 
+  try {
+    await logout();
+  } catch (failure) {
+    showToast(
+      `Could not confirm logout. ${failure.message}`,
+      "error"
+    );
+  }
+}
   const logoutButton = (
     <button
       type="button"
@@ -32,7 +34,7 @@ export default function Profile({ userId, refreshKey }) {
       {authPending ? "Logging out…" : "Log Out"}
     </button>
   );
-  const logoutFeedback = logoutError && <p className="doin-field-error" role="alert">{logoutError}</p>;
+  
 
   if (loading || error) {
     return (
@@ -45,7 +47,7 @@ export default function Profile({ userId, refreshKey }) {
               <button type="button" className="doin-button doin-button--secondary" onClick={invalidate}>Retry profile</button>
             </div>}
         {logoutButton}
-        {logoutFeedback}
+        
       </main>
     );
   }
@@ -69,7 +71,7 @@ export default function Profile({ userId, refreshKey }) {
         <Link to="/my-events?tab=joined" className="doin-button doin-button--secondary">My Events</Link>
         {logoutButton}
       </div>
-      {logoutFeedback}
+      
     </UserProfile>
   );
 }
