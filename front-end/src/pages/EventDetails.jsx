@@ -1,17 +1,17 @@
 import { useId, useRef, useState } from "react";
 import { Link } from "react-router";
+import { getEvent, getUserById, joinEvent, leaveEvent } from "../api";
 import Avatar from "../Components/Avatar";
 import BackButton from "../Components/BackButton";
 import ConfirmationDialog from "../Components/ConfirmationDialog";
 import EventArtwork from "../Components/EventArtwork";
 import Icon from "../Components/Icon";
-import "../styles/EventDetails.css";
-import { getUserById, joinEvent, leaveEvent } from "../api";
+import { cancelEventAction } from "../eventActions";
 import { formatEventDate, formatEventTimeRange, formatEventTimeZone } from "../eventFormat";
+import "../styles/EventDetails.css";
 import useApiData from "../useApiData";
 import useSubmission from "../useSubmission";
 import useToast from "../useToast";
-import { cancelEventAction } from "../eventActions";
 import { eventProfilePath, useOrigin, useViewState } from "../viewHistory";
 
 const eventActions = {
@@ -89,6 +89,7 @@ const EventDetails = (props) => {
     props.refreshKey,
   );
   const [confirmation, setConfirmation] = useState("");
+  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
   const headingRef = useRef(null);
   const { pending, error, setError, submit } = useSubmission();
   const showSuccess = useToast();
@@ -113,29 +114,103 @@ const EventDetails = (props) => {
   );
 
   function openConfirmation(event, nextAction) {
-    if (pending) return;
+    if (pending || outcomeUnknown) return;
     event.currentTarget.focus({ preventScroll: true });
     setError("");
     setConfirmation(nextAction);
   }
 
   function submitAction() {
-    if (!action || pending || actionDisabled) return;
+    if (!action || pending || actionDisabled || outcomeUnknown) return;
 
     submit(async (signal) => {
       try {
         return await action.send(event.id, signal);
       } catch (error) {
-        if (!signal.aborted && (error.status === 404 || error.status === 409)) props.onConflict();
+        if (signal.aborted) {
+          throw error;
+        }
+
+        let updatedEvent;
+
+        try {
+          updatedEvent = await getEvent(event.id, signal);
+        } catch {
+          if (!signal.aborted) {
+            setOutcomeUnknown(true);
+          }
+          throw error;
+        }
+
+        if (signal.aborted) {
+          throw error;
+        }
+
+        const hasJoined = updatedEvent.attendeeIds.includes(currentUser.id);
+
+        if (updatedEvent.status === "active") {
+          if (confirmation === "join" && hasJoined) {
+            return updatedEvent;
+          }
+
+          if (confirmation === "leave" && !hasJoined) {
+            return updatedEvent;
+          }
+        }
+
+        if (confirmation === "cancel" &&
+          updatedEvent.status === "cancelled") {
+          return updatedEvent;
+        }
+
+        props.onEventChange(updatedEvent);
         throw error;
       }
     }, (updatedEvent) => {
       setConfirmation("");
       showSuccess(action.success);
-      if (confirmation === "cancel") props.onCanceled();
-      else props.onEventChange(updatedEvent);
+
+      if (confirmation === "cancel") {
+        props.onCanceled();
+      } else {
+        props.onEventChange(updatedEvent);
+      }
     });
   }
+
+  function retryStatus() {
+  if (!action || pending || !outcomeUnknown) return;
+
+  submit(
+    (signal) => getEvent(event.id, signal),
+    (updatedEvent) => {
+      const hasJoined = updatedEvent.attendeeIds.includes(currentUser.id);
+
+      const succeeded =
+        (confirmation === "join" &&
+          updatedEvent.status === "active" && hasJoined) ||
+        (confirmation === "leave" &&
+          updatedEvent.status === "active" && !hasJoined) ||
+        (confirmation === "cancel" &&
+          updatedEvent.status === "cancelled");
+
+      setOutcomeUnknown(false);
+      setConfirmation("");
+      setError("");
+
+      if (succeeded) {
+        showSuccess(action.success);
+      }
+
+      if (confirmation === "cancel" && succeeded) {
+        props.onCanceled();
+      } else {
+        props.onEventChange(updatedEvent);
+      }
+    }
+  );
+}
+
 
   return (
     <main className="event-details doin-page doin-page--app">
@@ -184,6 +259,11 @@ const EventDetails = (props) => {
             <div className="event-participation-actions">
               {currentUser && !isHost && !cancelled && (
                 <div className="rsvp-actions">
+                  {isAttending && (
+                    <p className="rsvp-status" role="status">
+                      You are attending this event.
+                    </p>
+                  )}
                   <button
                     type="button"
                     className={`doin-button doin-button--${isAttending ? "secondary" : "primary"}`}
@@ -272,12 +352,24 @@ const EventDetails = (props) => {
 
           {!action && error && <p className="doin-field-error" role="alert">{error}</p>}
           <ConfirmationDialog
-            action={action && { ...action, description: action.description ?? descriptions[confirmation] }}
+            action={action && {
+              ...action,
+              description: outcomeUnknown
+                ? "The result is unknown. Retry the status check before trying again."
+                : action.description ?? descriptions[confirmation],
+              pendingLabel: outcomeUnknown
+                ? "Checking status..."
+                : action.pendingLabel,
+            }}
             pending={pending}
             disabled={actionDisabled}
-            error={error || unavailable}
+            error={unavailable || error}
+            outcomeUnknown={outcomeUnknown}
+            onRetry={retryStatus}
             onConfirm={submitAction}
-            onDismiss={() => setConfirmation("")}
+            onDismiss={() => {
+              if (!outcomeUnknown) setConfirmation("");
+            }}
             fallbackFocusRef={headingRef}
           />
         </div>

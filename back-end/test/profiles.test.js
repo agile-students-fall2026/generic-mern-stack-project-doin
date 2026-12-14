@@ -587,6 +587,101 @@ describe("[Alp] Profile and People Discovery API", function () {
         expect(response.status).to.equal(400);
         expect(response.body.error.code).to.equal("VALIDATION_ERROR");
       });
+
+describe("[Maurice] Shared-interest discovery relevance", function () {
+  it("ranks people by shared-interest count", async function () {
+    documents.get("user-viewer").interests = [
+      "Music", "Games", "Hiking"
+    ];
+
+    const response = await request(app)
+      .get("/api/users")
+      .set("Cookie", signIn("user-viewer"));
+
+    expect(response.status).to.equal(200);
+
+    expect(response.body.map((person) => person.id))
+      .to.deep.equal([
+        "user-taylor",
+        "user-alex",
+        "user-chris",
+        "user-jordan",
+        "user-priya",
+        "user-sam"
+      ]);
+  });
+
+  it("breaks ties deterministically when the viewer has no interests", async function () {
+    documents.get("user-viewer").interests = [];
+
+    const response = await request(app)
+      .get("/api/users")
+      .set("Cookie", signIn("user-viewer"));
+
+    expect(response.status).to.equal(200);
+
+    expect(response.body.map((person) => person.id))
+      .to.deep.equal([
+        "user-alex",
+        "user-chris",
+        "user-jordan",
+        "user-priya",
+        "user-sam",
+        "user-taylor"
+      ]);
+  });
+
+  it("keeps people with no shared interests in the results", async function () {
+    documents.get("user-viewer").interests = ["Coffee"];
+    documents.get("user-sam").interests = [];
+
+    const response = await request(app)
+      .get("/api/users")
+      .set("Cookie", signIn("user-viewer"));
+
+    expect(response.status).to.equal(200);
+    expect(response.body).to.have.lengthOf(6);
+    expect(response.body[0].id).to.equal("user-alex");
+
+    expect(response.body.map((person) => person.id))
+      .to.include("user-sam");
+  });
+
+  it("preserves combined search and interest filters while ranking", async function () {
+    documents.get("user-viewer").interests = [
+      "Music", "Hiking", "Games"
+    ];
+
+    documents.get("user-taylor").name = "Taylor Lee";
+    documents.get("user-jordan").interests = [
+      "Music", "Hiking"
+    ];
+
+    documents.get("user-sam").name = "Sam Lee";
+    documents.get("user-sam").interests = ["Music"];
+
+    documents.get("user-alex").interests = [
+      "Music", "Hiking", "Games"
+    ];
+
+    const response = await request(app)
+      .get("/api/users")
+      .set("Cookie", signIn("user-viewer"))
+      .query({
+        search: "lee",
+        interest: ["Music", "Hiking"]
+      });
+
+    expect(response.status).to.equal(200);
+
+    expect(response.body.map((person) => person.id))
+      .to.deep.equal([
+        "user-taylor",
+        "user-jordan"
+      ]);
+  });
+});
+
     });
   });
 });
