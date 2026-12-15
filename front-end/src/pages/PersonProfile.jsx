@@ -125,7 +125,7 @@ export default function PersonProfile({ currentUser, relationships, refreshKey, 
           </button>
         </div>
       )}
-      <ConfirmationDialog
+     
 <ConfirmationDialog
   action={confirmDisconnect ? {
     title: "Disconnect from this person?",
