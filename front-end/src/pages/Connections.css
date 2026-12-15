@@ -69,3 +69,17 @@
   color: var(--doin-brand-ink);
   background: transparent;
 }
+.connection-empty {
+  display: grid;
+  gap: 6px;
+}
+
+.connection-empty p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.connection-empty .doin-button {
+  justify-self: start;
+  margin-top: 4px;
+}

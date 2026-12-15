@@ -137,7 +137,15 @@ const requestProfiles = useApiData(
 
           <section className="connections-section">
             <h2>Incoming requests</h2>
-            {incomingPeople.length === 0 && !refreshing && <p className="connection-empty">No incoming requests.</p>}
+            {incomingPeople.length === 0 && !refreshing && (
+  <div className="connection-empty">
+    <p><strong>No incoming requests.</strong></p>
+
+    <p>
+      Connection requests from other people will appear here.
+    </p>
+  </div>
+)}
             {incomingPeople.map((user) => (
               <ConnectionCard person={user} kind="request" key={user.requestId}>
                 <button
@@ -162,7 +170,16 @@ const requestProfiles = useApiData(
 
           <section className="connections-section">
             <h2>Outgoing requests</h2>
-            {sentPeople.length === 0 &&  !refreshing &&  <p className="connection-empty">No sent requests yet.</p>}
+           {sentPeople.length === 0 && !refreshing && (
+  <div className="connection-empty">
+    <p><strong>No sent requests yet.</strong></p>
+
+    <p>
+      Explore Discover People to find someone you would
+      like to connect with.
+    </p>
+  </div>
+)}
             {sentPeople.map((person) => (
               <ConnectionCard person={person} kind="outgoing" key={person.id}>
                 <button
@@ -179,77 +196,99 @@ const requestProfiles = useApiData(
 
           <section className="connections-section">
             <h2>Accepted connections</h2>
-           {connectedUsers.length === 0 && !refreshing && (
-            <p className="connection-empty">
-              No accepted connections yet.
-            </p>
-          )}
+            {connectedUsers.length === 0 && !refreshing && (
+  <div className="connection-empty">
+    <p><strong>No accepted connections yet.</strong></p>
+
+    <p>
+      Meet new people and start building your connections.
+    </p>
+
+    <Link
+      to="/discover"
+      className="doin-button doin-button--secondary"
+    >
+      Find people to connect with
+    </Link>
+  </div>
+)}
             {connectedUsers.map((user) => (
               <ConnectionCard person={user} kind="accepted" key={user.id} />
             ))}
           </section>
 
           <section className="connections-section">
-  <h2>Suggested People</h2>
+            <h2>Suggested People</h2>
 
-  {suggestionsLoading && (
-    <p role="status">Loading suggestions...</p>
-  )}
+            {suggestionsLoading && (
+              <p role="status">Loading suggestions...</p>
+            )}
 
-  {!suggestionsLoading && suggestionsRefreshing && (
-    <p role="status">Refreshing suggestions...</p>
-  )}
+            {!suggestionsLoading && suggestionsRefreshing && (
+              <p role="status">Refreshing suggestions...</p>
+            )}
 
-  {directory.error && (
-    <>
-      <p
-        className="doin-field-error connection-message"
-        role="alert"
-      >
-        Suggestions could not be loaded. {directory.error}
-      </p>
+            {directory.error && (
+              <>
+                <p
+                  className="doin-field-error connection-message"
+                  role="alert"
+                >
+                  Suggestions could not be loaded. {directory.error}
+                </p>
 
-      <button
-        type="button"
-        className="doin-button doin-button--secondary"
-        onClick={directory.invalidate}
-        disabled={suggestionsLoading || suggestionsRefreshing}
-      >
-        Retry suggestions
-      </button>
-    </>
-  )}
+                <button
+                  type="button"
+                  className="doin-button doin-button--secondary"
+                  onClick={directory.invalidate}
+                  disabled={suggestionsLoading || suggestionsRefreshing}
+                >
+                  Retry suggestions
+                </button>
+              </>
+            )}
 
-  {!directory.error &&
-    !suggestionsLoading &&
-    !suggestionsRefreshing &&
-    !checking &&
-    !suggestedUsers.length && (
-      <p className="connection-empty">
-        No suggestions right now.
-      </p>
-    )}
+            {!directory.error &&
+              !suggestionsLoading &&
+              !suggestionsRefreshing &&
+              !checking &&
+              !suggestedUsers.length && (
+                <div className="connection-empty">
+                  <p><strong>No suggestions right now.</strong></p>
 
-  {suggestedUsers.map((user) => (
-    <ConnectionCard person={user} kind="suggested" key={user.id}>
-      <button
-        type="button"
-        className="doin-button doin-button--primary"
-        onClick={() => send(user.id)}
-        {...actionProps(user.id, "send")}
-      >
-        Connect
-      </button>
-    </ConnectionCard>
-  ))}
+                  <p>
+                    Explore events to meet people who share your interests.
+                  </p>
 
-  <Link
-    to="/discover"
-    className="doin-button connection-discover-more"
-  >
-    <Icon name="next" /> Discover more people
-  </Link>
-</section>
+                  <Link
+                    to="/events"
+                    className="doin-button doin-button--secondary"
+                  >
+                    Discover events
+                  </Link>
+                </div>
+              )}
+
+            {suggestedUsers.map((user) => (
+              <ConnectionCard person={user} kind="suggested" key={user.id}>
+                <button
+                  type="button"
+                  className="doin-button doin-button--primary"
+                  onClick={() => send(user.id)}
+                  {...actionProps(user.id, "send")}
+                >
+                  Connect
+                </button>
+              </ConnectionCard>
+            ))}
+
+            <Link
+              to="/discover"
+              className="doin-button connection-discover-more"
+            >
+              <Icon name="next" /> Discover more people
+            </Link>
+          </section>
         </>
       )}
     </main>

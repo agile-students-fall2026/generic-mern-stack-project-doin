@@ -459,6 +459,66 @@ await check("[Maurice] Event refresh retains existing results and clears its ind
   }
 });
 
+await check("[Maurice] Event empty states provide useful next actions", async () => {
+  await visitDiscovery(guest);
+
+  await heading(guest, "Tennis Meetup").waitFor();
+
+  const search = guest.getByRole("searchbox", {
+    name: "Search events"
+  });
+
+  await search.fill("nonexistent-event-259");
+
+  await results(guest).getByText(
+    "No events match your search.",
+    { exact: true }
+  ).waitFor();
+
+  // A successful empty response is not an error.
+  assert.equal(
+    await results(guest).getByRole("alert").count(), 0
+  );
+
+  // Clear the search using the new action.
+  await guest.getByRole("button", {
+    name: "Clear search",
+    exact: true
+  }).click();
+
+  await heading(guest, "Tennis Meetup").waitFor();
+
+  assert.equal(await search.inputValue(), "");
+
+  // Simulate a directory with no available events.
+  const pattern = "**/api/events";
+
+  const empty = (route) => route.fulfill({
+    status: 200,
+    json: []
+  });
+
+  await guest.route(pattern, empty);
+
+  try {
+    await visitDiscovery(guest);
+
+    await results(guest).getByText(
+      "No events available yet.",
+      { exact: true }
+    ).waitFor();
+
+    await results(guest).getByRole("link", {
+      name: "Create an event",
+      exact: true
+    }).click();
+
+    await heading(guest, "Create an Event").waitFor();
+  } finally {
+    await guest.unroute(pattern, empty);
+  }
+});
+
     await check("foreground refresh keeps filtered results current across users", async () => {
       await visitDiscovery(guest);
       await filterResponse(guest, { search: "Freshness" }, () => guest.locator("#event-search").fill("Freshness"));
