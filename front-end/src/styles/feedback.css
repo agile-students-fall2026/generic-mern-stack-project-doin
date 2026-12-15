@@ -42,21 +42,64 @@
   margin-top: var(--doin-space-md);
 }
 
+
 .doin-toast {
   position: fixed;
-  inset: calc(var(--doin-space-sm) + env(safe-area-inset-top)) env(safe-area-inset-right) auto env(safe-area-inset-left);
+  inset: calc(var(--doin-space-sm) + env(safe-area-inset-top))
+    env(safe-area-inset-right)
+    auto
+    env(safe-area-inset-left);
+
   z-index: var(--doin-toast-layer);
   margin: 0 auto;
-  width: min(calc(100% - 2 * var(--doin-gutter) - env(safe-area-inset-left) - env(safe-area-inset-right)), calc(var(--doin-page-width) - 2 * var(--doin-gutter)));
+
+  width: min(
+    calc(100% - 2 * var(--doin-gutter)
+      - env(safe-area-inset-left)
+      - env(safe-area-inset-right)),
+    calc(var(--doin-page-width) - 2 * var(--doin-gutter))
+  );
+
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--doin-space-sm);
+
+  padding: 0;
+  border: 0;
+  background: transparent;
+
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+}
+
+.doin-toast-card {
+  display: flex;
+  flex: none;
   align-items: center;
   gap: var(--doin-space-sm);
-  padding: var(--doin-space-xs) var(--doin-space-xs) var(--doin-space-xs) var(--doin-space-md);
+
+  padding: var(--doin-space-xs)
+    var(--doin-space-xs)
+    var(--doin-space-xs)
+    var(--doin-space-md);
+
   border: 1px solid var(--doin-success);
   border-radius: var(--doin-radius);
+
   background: var(--doin-success-surface);
   color: var(--doin-success);
+
   overflow-wrap: anywhere;
+  box-sizing: border-box;
 }
+
+.doin-toast--error {
+  border-color: var(--doin-danger);
+  background: var(--doin-danger-surface);
+  color: var(--doin-danger);
+}
+
 
 .doin-toast:is(:not([popover]), :popover-open) {
   display: flex;
