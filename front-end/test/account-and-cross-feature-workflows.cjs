@@ -57,7 +57,6 @@ async function verifyToast(page, text, type = "success") {
 }
 
 
-
 async function register(page, account) {
   await page.goto(origin + "/register");
 
