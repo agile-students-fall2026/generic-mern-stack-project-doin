@@ -157,7 +157,7 @@
 }
 
 .browse-message h2 { font-weight: 700; }
-.browse-message-error { background: var(--doin-danger-surface); border-color: #cc8790; }
+.browse-message-error { background: var(--doin-danger-surface); border-color: var(--doin-danger); }
 .browse-message-error h2 { color: var(--doin-danger); }
 
 .browse-remove-filter {
