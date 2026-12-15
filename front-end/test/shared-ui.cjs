@@ -392,8 +392,24 @@ async function main() {
       assert.equal(await toast.getAttribute("popover"), null);
       await assertClearOfOverlay(page, page.getByRole("link", { name: "Edit Profile", exact: true }));
       await button(page, "Log Out").click();
-      await toast.waitFor({ state: "hidden" });
-      await page.waitForURL(origin + "/");
+
+await page.waitForURL(origin + "/");
+
+await toast.getByText("Logged out successfully.", {
+  exact: true
+}).waitFor();
+
+// Notifications from the previous session must disappear.
+assert.equal(
+  await toast.getByText("Profile saved.", {
+    exact: true
+  }).count(),
+  0
+);
+
+await button(toast, "Dismiss notification").click();
+
+await toast.waitFor({ state: "hidden" });
       assert.equal(new URL(page.url()).pathname, "/");
       await context.close();
     });

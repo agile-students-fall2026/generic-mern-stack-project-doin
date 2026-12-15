@@ -41,6 +41,22 @@ async function browserRequest(page, method, pathname, status, trigger) {
   return response;
 }
 
+async function verifyToast(page, text, type = "success") {
+  const toast = page.locator(`.doin-toast--${type}`)
+    .filter({
+      has: page.getByText(text, { exact: true })
+    });
+
+  await toast.waitFor();
+
+  assert.equal(await toast.count(), 1);
+
+  await button(toast, "Dismiss notification").click();
+
+  await toast.waitFor({ state: "hidden" });
+}
+
+
 async function register(page, account) {
   await page.goto(origin + "/register");
   for (const [id, value] of Object.entries({
@@ -50,7 +66,13 @@ async function register(page, account) {
   }
   const result = await browserRequest(page, "POST", "/api/auth/register", 201, () => submit(page).click());
   await heading(page, "Your interests");
-  return result.json();
+
+await verifyToast(
+  page,
+  "Account created successfully."
+);
+
+return result.json();
 }
 
 async function fillSetup(page, username) {
@@ -241,6 +263,7 @@ async function main() {
       await button(alice, "Games").click();
       await alice.locator(".interests-next").click();
       await fillSetup(alice, credentials[0].username);
+      await verifyToast(alice, "Interest preferences saved.");
     });
 
     await scenario("exact 298 KB JPEG is resized, previewed, and survives profile setup", async () => {
@@ -436,41 +459,227 @@ async function main() {
       });
     }
 
-    await scenario("signed-in fallback, cancellation refresh, and logout preserve session boundaries", async () => {
-      await bob.goto(origin + "/missing-signed-in");
-      await heading(bob, "Page not found");
-      await link(bob, "Go to Discover People").click();
-      await heading(bob, "Discover People");
-      await bob.goto(origin + `/events/${event.id}`);
-      await heading(bob, title);
-      await api(alice, "DELETE", `/api/events/${event.id}`, 200);
-      await focus(bob);
-      await message(bob, "This event was canceled.");
-      await nav(bob, "Profile");
-      await button(bob, "Log Out").click();
-      await heading(bob, "Meet people. Do things together.");
-      await bob.goBack();
-      await bob.waitForURL((url) => ["/", "/login"].includes(url.pathname));
-      assert.equal(await bob.locator(".navbar").count(), 0);
-      assert.equal((await api(alice, "GET", "/api/users/me", 200)).id, aliceId);
+    
+await scenario("signed-in fallback, cancellation refresh, and logout preserve session boundaries", async () => {
+  await bob.goto(origin + "/missing-signed-in");
+  await heading(bob, "Page not found");
+
+  await link(bob, "Go to Discover People").click();
+  await heading(bob, "Discover People");
+
+  await bob.goto(origin + `/events/${event.id}`);
+  await heading(bob, title);
+
+  await api(alice, "DELETE", `/api/events/${event.id}`, 200);
+  await focus(bob);
+  await message(bob, "This event was canceled.");
+
+  await nav(bob, "Profile");
+  await button(bob, "Log Out").click();
+
+  await heading(bob, "Meet people. Do things together.");
+
+  await verifyToast(bob, "Logged out successfully.");
+
+  await bob.goBack();
+
+  await bob.waitForURL((url) =>
+    ["/", "/login"].includes(url.pathname)
+  );
+
+  assert.equal(await bob.locator(".navbar").count(), 0);
+
+  assert.equal(
+    (await api(alice, "GET", "/api/users/me", 200)).id,
+    aliceId
+  );
+});
+
+
+    
+await scenario("returning user can sign in and restore the same profile after reload", async () => {
+  await bob.goto(origin + "/login");
+
+  await heading(bob, "Welcome back");
+
+  await bob.getByLabel("Email", {
+    exact: true
+  }).fill(credentials[1].email);
+
+  await bob.getByLabel("Password", {
+    exact: true
+  }).fill(password);
+
+  const login = await browserRequest(
+    bob,
+    "POST",
+    "/api/auth/login",
+    200,
+    () => button(bob, "Log in").click()
+  );
+
+  assert.equal((await login.json()).id, bobId);
+
+  await heading(bob, "Discover People");
+
+  await verifyToast(bob, "Logged in successfully.");
+
+  await nav(bob, "Profile");
+
+  await bob.reload();
+
+  await heading(bob, "My Profile");
+
+  assert.equal(
+    await bob.locator(".doin-toast-card").count(),
+    0
+  );
+
+  assert.equal(
+    (await api(bob, "GET", "/api/users/me", 200)).username,
+    credentials[1].username
+  );
+});
+
+
+
+await scenario(
+  "[Maurice] Authentication failures display accurate feedback",
+  async () => {
+    await heading(bob, "My Profile");
+
+    const logoutPattern = "**/api/auth/logout";
+
+    const failedLogout = (route) => route.fulfill({
+      status: 503,
+      json: {
+        error: {
+          code: "TEMPORARY",
+          message: "Logout temporarily unavailable."
+        }
+      }
     });
 
-    await scenario("returning user can sign in and restore the same profile after reload", async () => {
-      await bob.goto(origin + "/login");
-      await heading(bob, "Welcome back");
-      await bob.getByLabel("Email", { exact: true }).fill(credentials[1].email);
-      await bob.getByLabel("Password", { exact: true }).fill(password);
-      const login = await browserRequest(bob, "POST", "/api/auth/login", 200, () => button(bob, "Log in").click());
-      assert.equal((await login.json()).id, bobId);
-      await heading(bob, "Discover People");
-      await nav(bob, "Profile");
-      await bob.reload();
+    await bob.route(logoutPattern, failedLogout);
+
+    try {
+      await browserRequest(
+        bob,
+        "POST",
+        "/api/auth/logout",
+        503,
+        () => button(bob, "Log Out").click()
+      );
+
+      await verifyToast(
+        bob,
+        "Could not confirm logout. Logout temporarily unavailable.",
+        "error"
+      );
+
+      assert.equal(
+        await bob.locator(".doin-toast--success").count(),
+        0
+      );
+
       await heading(bob, "My Profile");
-      assert.equal((await api(bob, "GET", "/api/users/me", 200)).username, credentials[1].username);
+
+      // Error is not duplicated inline.
+      assert.equal(
+        await bob.getByRole("alert").filter({
+          hasText: "Logout temporarily unavailable."
+        }).count(),
+        0
+      );
+    } finally {
+      await bob.unroute(logoutPattern, failedLogout);
+    }
+
+    // Retry logout successfully.
+    await browserRequest(
+      bob,
+      "POST",
+      "/api/auth/logout",
+      204,
+      () => button(bob, "Log Out").click()
+    );
+
+    await heading(bob, "Meet people. Do things together.");
+
+    await verifyToast(bob, "Logged out successfully.");
+
+    await bob.goto(origin + "/login");
+    await heading(bob, "Welcome back");
+
+    await bob.getByLabel("Email", {
+      exact: true
+    }).fill(credentials[1].email);
+
+    await bob.getByLabel("Password", {
+      exact: true
+    }).fill(password);
+
+    const loginPattern = "**/api/auth/login";
+
+    const failedLogin = (route) => route.fulfill({
+      status: 401,
+      json: {
+        error: {
+          code: "INVALID_CREDENTIALS",
+          message: "Incorrect email or password."
+        }
+      }
     });
+
+    await bob.route(loginPattern, failedLogin);
+
+    try {
+      await browserRequest(
+        bob,
+        "POST",
+        "/api/auth/login",
+        401,
+        () => button(bob, "Log in").click()
+      );
+
+      await bob.getByRole("alert").filter({
+        hasText: "Incorrect email or password."
+      }).waitFor();
+
+      // Login errors remain inline, without a duplicate toast.
+      assert.equal(
+        await bob.locator(".doin-toast-card").count(),
+        0
+      );
+    } finally {
+      await bob.unroute(loginPattern, failedLogin);
+    }
+
+    // Retry successfully.
+    await browserRequest(
+      bob,
+      "POST",
+      "/api/auth/login",
+      200,
+      () => button(bob, "Log in").click()
+    );
+
+    await heading(bob, "Discover People");
+
+    await verifyToast(bob, "Logged in successfully.");
+  }
+);
+
 
     assert.deepEqual(pageErrors, [], "uncaught browser errors");
-    assert.deepEqual(unexpectedFailures, [], "unexpected local network failures");
+    assert.deepEqual(
+  unexpectedFailures,
+  [
+    "503 /api/auth/logout",
+    "401 /api/auth/login"
+  ],
+  "Only the two simulated authentication failures are expected"
+);
     console.log(`${passed} account and cross-feature browser scenarios passed with zero uncaught errors or unexpected HTTP failures.`);
   } finally {
     try {

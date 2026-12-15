@@ -36,15 +36,23 @@ export function useSession() {
     setSession(next);
   }, []);
 
-  const endSession = useCallback((error, afterLogout = false) => {
-    restoreController.current?.abort();
-    advanceAuthGeneration();
-    publish({
-      status: "signed-out",
-      afterLogout,
-      message: afterLogout ? undefined : sessionMessage(error, Boolean(currentSession.current.user)),
-    });
-  }, [publish]);
+ const endSession = useCallback((
+  error,
+  afterLogout = false,
+  authNotice
+) => {
+  restoreController.current?.abort();
+  advanceAuthGeneration();
+
+  publish({
+    status: "signed-out",
+    afterLogout,
+    authNotice,
+    message: afterLogout
+      ? undefined
+      : sessionMessage(error, Boolean(currentSession.current.user)),
+  });
+}, [publish]);
 
   const checkSession = useCallback(async ({ showLoading = false, afterLogout = false } = {}) => {
     restoreController.current?.abort();
@@ -111,7 +119,7 @@ export function useSession() {
     return () => window.removeEventListener("pageshow", revalidateRestoredPage);
   }, [checkSession]);
 
-  async function changeAuthentication(send, afterLogout = false) {
+  async function changeAuthentication(send, afterLogout = false, authNotice) {
     if (activeOperation.current) throw new Error("Please wait for the current authentication request to finish.");
 
     activeOperation.current = true;
@@ -139,8 +147,8 @@ export function useSession() {
         throw error;
       }
 
-      if (afterLogout) endSession(undefined, true);
-      else publish({ status: "signed-in", user });
+      if (afterLogout) endSession(undefined, true, authNotice);
+      else publish({ status: "signed-in", user, authNotice });
     } finally {
       advanceAuthGeneration();
       activeOperation.current = false;
@@ -160,8 +168,22 @@ export function useSession() {
     updateSessionUser,
     authPending,
     foregroundRevision,
-    login: (credentials) => changeAuthentication(() => logIn(credentials)),
-    register: (fields) => changeAuthentication(() => registerAccount(fields)),
-    logout: () => changeAuthentication(logOut, true),
+   login: (credentials) => changeAuthentication(
+  () => logIn(credentials),
+  false,
+  "Logged in successfully."
+),
+
+register: (fields) => changeAuthentication(
+  () => registerAccount(fields),
+  false,
+  "Account created successfully."
+),
+
+logout: () => changeAuthentication(
+  logOut,
+  true,
+  "Logged out successfully."
+),
   };
 }

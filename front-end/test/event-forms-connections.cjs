@@ -171,9 +171,15 @@ function refresh(page, route) {
 }
 
 async function clearToast(page, message) {
-  await words(toast(page), message).waitFor();
-  await button(toast(page), "Dismiss notification").click();
-  await toast(page).waitFor({ state: "hidden" });
+  const notice = page.locator(".doin-toast-card").filter({
+    has: page.getByText(message, { exact: true })
+  });
+
+  await notice.waitFor();
+
+  await button(notice, "Dismiss notification").click();
+
+  await notice.waitFor({ state: "hidden" });
 }
 
 async function fitsText(locator, text) {
