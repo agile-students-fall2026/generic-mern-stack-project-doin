@@ -47,3 +47,44 @@ export function formatEventTimeZone(timeZone, { long = false } = {}) {
     throw error;
   }
 }
+
+export function eventTimestamp(date, time, timezone = "America/New_York") {
+  const localTime = Date.parse(`${date}T${time}:00Z`);
+
+  if (!Number.isFinite(localTime)) return NaN;
+
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    timeZoneName: "longOffset",
+  });
+
+  function getOffset(timestamp) {
+    const offset = formatter.formatToParts(new Date(timestamp))
+      .find((part) => part.type === "timeZoneName").value;
+
+    if (offset === "GMT") return 0;
+
+    const sign = offset[3] === "-" ? -1 : 1;
+    const [hours, minutes] = offset.slice(4).split(":").map(Number);
+
+    return sign * (hours * 60 + minutes) * 60000;
+  }
+
+  const offsets = new Set([
+    getOffset(localTime - 86400000),
+    getOffset(localTime),
+    getOffset(localTime + 86400000),
+  ]);
+
+  const candidates = [...offsets].map(
+    (offset) => localTime - offset
+  );
+
+  const valid = candidates.filter(
+    (timestamp) => timestamp + getOffset(timestamp) === localTime
+  );
+
+  return valid.length > 0
+    ? Math.min(...valid)
+    : Math.max(...candidates);
+}
