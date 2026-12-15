@@ -1,14 +1,18 @@
 import { useRef } from "react";
 import { Link } from "react-router";
-import BrowseFilters, { FilterChoice } from "./Components/BrowseFilters";
+import BrowseFilters from "./Components/BrowseFilters";
 import CatalogStatus from "./Components/CatalogStatus";
+import PickerSelect from "./Components/PickerSelect";
+import DatePicker from "./Components/DatePicker";
 import EventCard from "./Components/EventCard";
 import EventsTabs from "./Components/EventsTabs";
 import Icon from "./Components/Icon";
 import "./Explore.css";
 import { getEvents, searchEvents } from "./api";
-import { formatEventDate } from "./eventFormat";
+import { formatEventDate, hasEventEnded } from "./eventFormat";
+import { isEventDate } from "./eventFormValues";
 import useApiData from "./useApiData";
+import useEventNow from "./useEventNow";
 import { useEventCategoryCatalog } from "./useCatalog";
 import { useOrigin, useViewState } from "./viewHistory";
 
@@ -17,7 +21,8 @@ const loadFilteredEvents = (query, signal) => searchEvents(JSON.parse(query), si
 const initialFilters = { search: "", category: "", location: "", date: "", open: false };
 
 export default function Explore({ refreshKey, userId }) {
-  const [{ search, category, location, date, open }, update] = useViewState(initialFilters);
+  const [{ search, category, location, date: dateInput, open }, update] = useViewState(initialFilters);
+  const date = isEventDate(dateInput) ? dateInput : "";
   const origin = useOrigin();
   const filterSummary = useRef(null);
   const searchInput = useRef(null);
@@ -33,14 +38,14 @@ export default function Explore({ refreshKey, userId }) {
   const allEvents = useApiData("events", loadEvents, refreshKey);
   const filteredEvents = useApiData(query, loadFilteredEvents, refreshKey, 250);
   const results = hasQuery ? filteredEvents : allEvents;
-  const events = (results.data ?? []).filter(
-  (event) => event.organizerId !== userId
-);
+  const now = useEventNow();
+  const available = (event) => event.organizerId !== userId && !hasEventEnded(event, now);
+  const events = (results.data ?? []).filter(available);
 
   const waiting = results.loading ||
   (results.refreshing && events.length === 0);
   const locations = [...new Set((allEvents.data ?? [])
-    .filter((event) => event.organizerId !== userId).map((event) => event.location))].sort();
+    .filter(available).map((event) => event.location))].sort();
   if (location && !locations.includes(location)) locations.push(location);
 
   function clearFilters() {
@@ -76,32 +81,25 @@ export default function Explore({ refreshKey, userId }) {
       <BrowseFilters className="event-filters" label="Filters" open={open} onToggle={(open) => update({ open })}
         active={activeFilters} summaryRef={filterSummary}
         onClear={clearFilters} onRemove={removeFilter}>
-        {catalog.data && (
-          <fieldset>
-            <legend>Category</legend>
-            <div className="browse-filter-choices">
-              {["", ...catalog.data].map((value) => (
-                <FilterChoice key={value} type="radio" name="event-category" value={value}
-                  checked={category === value} onChange={() => update({ category: value })}>
-                  {value || "All categories"}
-                </FilterChoice>
-              ))}
-            </div>
-          </fieldset>
-        )}
         <div className="event-filter-fields">
+          {catalog.data && (
+            <div className="event-filter-category">
+              <label htmlFor="event-category-filter">Category</label>
+              <PickerSelect id="event-category-filter" name="category" options={catalog.data}
+                placeholder="All categories" value={category}
+                onChange={(event) => update({ category: event.target.value })} />
+            </div>
+          )}
           <div>
             <label htmlFor="event-location-filter">Location</label>
-            <select className="doin-input" id="event-location-filter" value={location}
-              onChange={(event) => update({ location: event.target.value })}>
-              <option value="">All locations</option>
-              {locations.map((option) => <option key={option}>{option}</option>)}
-            </select>
+            <PickerSelect id="event-location-filter" name="location" options={locations}
+              placeholder="All locations" value={location}
+              onChange={(event) => update({ location: event.target.value })} />
           </div>
           <div>
             <label htmlFor="event-date-filter">Date</label>
-            <input className="doin-input" id="event-date-filter" type="date" value={date}
-              onChange={(event) => update({ date: event.target.value })} />
+            <DatePicker id="event-date-filter" name="date" value={dateInput}
+              onChange={(value) => update({ date: value })} />
           </div>
         </div>
        
@@ -152,13 +150,7 @@ export default function Explore({ refreshKey, userId }) {
     className="browse-message event-results-message"
     role="status"
   >
-    <h2>{hasQuery ? "No matches" : "No events yet"}</h2>
-
-    <p>
-      {hasQuery
-        ? "No events match your search."
-        : "No events available yet."}
-    </p>
+    <h2>{hasQuery ? "No events match your search." : "No events yet"}</h2>
 
     <p>
       {hasQuery

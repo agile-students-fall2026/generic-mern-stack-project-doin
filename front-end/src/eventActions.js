@@ -1,5 +1,3 @@
-import { cancelEvent } from "./api";
-
 export function cancelEventAction(title) {
   return {
     title: "Cancel this event?",
@@ -8,7 +6,6 @@ export function cancelEventAction(title) {
     dismissLabel: "Keep event",
     pendingLabel: "Canceling…",
     success: "Event canceled.",
-    send: cancelEvent,
     destructive: true,
   };
 }

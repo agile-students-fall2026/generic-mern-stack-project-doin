@@ -154,6 +154,11 @@
 
 .event-participation-actions:empty { display: none; }
 .rsvp-actions .doin-button { width: 100%; }
+.event-ended {
+  color: var(--doin-muted);
+  font-size: var(--doin-small-text);
+  font-weight: 700;
+}
 
 .event-management-actions {
   display: grid;

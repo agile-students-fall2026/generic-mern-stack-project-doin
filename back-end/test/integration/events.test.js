@@ -9,7 +9,7 @@ import {
   connectTestDatabase,
   disconnectTestDatabase,
 } from "../helpers/database.js";
-import { createAuthenticatedTestUser, getEventFixtures } from "../helpers/fixtures.js";
+import { createAuthenticatedTestUser, getFutureEventFixtures } from "../helpers/fixtures.js";
 import { createIntegrationApp } from "../helpers/integrationApp.js";
 
 describe("[Elize] Events API #108", function () {
@@ -29,7 +29,7 @@ describe("[Elize] Events API #108", function () {
 
   beforeEach(async () => {
     await clearTestDatabase();
-    await Event.insertMany(getEventFixtures());
+    await Event.insertMany(getFutureEventFixtures());
 
     const user = await createAuthenticatedTestUser();
     session = await createTestSession(Session, user.id);
@@ -212,12 +212,12 @@ describe("[Elize] Events API #108", function () {
   });
 
   it("filters events by date", async () => {
-    const response = await get("/api/events?date=2026-11-25");
+    const response = await get("/api/events?date=2054-11-25");
 
     expect(response.status).to.equal(200);
     expect(response.body).to.have.lengthOf(1);
     expect(response.body[0].id).to.equal("event-1");
-    expect(response.body[0].date).to.equal("2026-11-25");
+    expect(response.body[0].date).to.equal("2054-11-25");
   });
 
   it("combines search, category, location, and date filters", async () => {
@@ -226,7 +226,7 @@ describe("[Elize] Events API #108", function () {
         search: "tennis",
         category: "Sports",
         location: "Central Park",
-        date: "2026-11-25",
+        date: "2054-11-25",
       });
 
     expect(response.status).to.equal(200);
@@ -257,7 +257,7 @@ describe("[Elize] Events API #108", function () {
 
   it("trims surrounding whitespace from date filters", async () => {
     const response = await get("/api/events")
-      .query({ date: "  2026-11-25  " });
+      .query({ date: "  2054-11-25  " });
 
     expect(response.status).to.equal(200);
     expect(response.body.map((event) => event.id))
@@ -283,14 +283,14 @@ describe("[Elize] Events API #108", function () {
 
   it("combines category and date filters independently of search", async () => {
     const matchingResponse = await get("/api/events")
-      .query({ category: "Sports", date: "2026-11-25" });
+      .query({ category: "Sports", date: "2054-11-25" });
 
     expect(matchingResponse.status).to.equal(200);
     expect(matchingResponse.body.map((event) => event.id))
       .to.deep.equal(["event-1"]);
 
     const mismatchingResponse = await get("/api/events")
-      .query({ category: "Games", date: "2026-11-25" });
+      .query({ category: "Games", date: "2054-11-25" });
 
     expect(mismatchingResponse.status).to.equal(200);
     expect(mismatchingResponse.body).to.deep.equal([]);
@@ -301,7 +301,7 @@ describe("[Elize] Events API #108", function () {
       { _id: "event-1" },
       {
         $set: {
-          date: "2026-11-25",
+          date: "2054-11-25",
           startTime: "23:00",
           endTime: "23:59",
           timezone: "America/Los_Angeles",
@@ -310,14 +310,14 @@ describe("[Elize] Events API #108", function () {
     );
 
     const localDateResponse = await get("/api/events")
-      .query({ category: "Sports", date: "2026-11-25" });
+      .query({ category: "Sports", date: "2054-11-25" });
 
     expect(localDateResponse.status).to.equal(200);
     expect(localDateResponse.body.map((event) => event.id))
       .to.deep.equal(["event-1"]);
 
     const nextDateResponse = await get("/api/events")
-      .query({ category: "Sports", date: "2026-11-26" });
+      .query({ category: "Sports", date: "2054-11-26" });
 
     expect(nextDateResponse.status).to.equal(200);
     expect(nextDateResponse.body).to.deep.equal([]);
@@ -325,7 +325,7 @@ describe("[Elize] Events API #108", function () {
 
   it("rejects repeated date parameters", async () => {
     const response = await get(
-      "/api/events?date=2026-11-25&date=2026-11-26"
+      "/api/events?date=2054-11-25&date=2054-11-26"
     );
 
     expect(response.status).to.equal(400);
@@ -339,7 +339,7 @@ describe("[Elize] Events API #108", function () {
         search: "tennis",
         category: "Sports",
         location: "Central Park",
-        date: "2026-11-25",
+        date: "2054-11-25",
       });
 
     expect(filtered.status).to.equal(200);

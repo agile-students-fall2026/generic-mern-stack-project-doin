@@ -1,5 +1,6 @@
 import { Router } from "express";
 import Event from "../models/Event.js";
+import { hasEventEnded } from "../shared/eventTiming.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 
 import {
@@ -93,9 +94,10 @@ router.get("/", requireAuth, async (req, res, next) => {
         }
 
         const events = await Event.find(filters);
+        const now = Date.now();
 
         return res.status(200).json(
-            events.map(serializeEvent)
+            events.filter((event) => !hasEventEnded(event, now)).map(serializeEvent)
         );
     } catch (error) {
         return next(error);

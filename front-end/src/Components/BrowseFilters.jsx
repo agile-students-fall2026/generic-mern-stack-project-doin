@@ -30,22 +30,18 @@ export default function BrowseFilters({ label, open, onToggle, active, onClear, 
           )}
         </div>
       </details>
-      {active.length > 0 && (
+      {!open && active.length > 0 && (
         <ul className="browse-active-filters" aria-label="Active filters">
           {active.map(([name, value]) => (
             <li key={name}>
-              {onRemove ? (
-                <button
-                  type="button"
-                  className="browse-remove-filter"
-                  onClick={() => onRemove(name)}
-                  aria-label={`${value}, remove ${name} filter`}
-                >
-                  {value} <span aria-hidden="true">×</span>
-                </button>
-              ) : (
-                value
-              )}
+              <button
+                type="button"
+                className="browse-remove-filter"
+                onClick={() => onRemove(name)}
+                aria-label={name === value ? `Remove ${value} filter` : `${value}, remove ${name} filter`}
+              >
+                <span className="browse-filter-pill">{value} <span aria-hidden="true">×</span></span>
+              </button>
             </li>
           ))}
         </ul>

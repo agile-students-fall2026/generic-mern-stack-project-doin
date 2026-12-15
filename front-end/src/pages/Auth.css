@@ -93,31 +93,6 @@
   text-decoration: underline;
 }
 
-/* Login-specific styling */
-
-.auth-forgot {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.auth-forgot button {
-  background: none;
-  border: none;
-  padding: 0;
-  color: #635bff;
-  font: inherit;
-  font-size: 14px;
-}
-
-.auth-forgot button:hover {
-  text-decoration: underline;
-}
-
-.auth-forgot button:focus-visible {
-  outline: 2px solid #635bff;
-  outline-offset: 4px;
-}
-
 .auth-notice {
   margin: 0;
   padding: 12px 14px;

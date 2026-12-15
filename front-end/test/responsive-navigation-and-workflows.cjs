@@ -6,7 +6,7 @@ const { startBrowserServer } = require("./browser-server.cjs");
 const repo = path.resolve(process.env.DOIN_REPO_DIR ?? path.join(__dirname, "../.."));
 const clientDirectory = process.env.DOIN_CLIENT_DIR ?? path.join(repo, "front-end/dist");
 const output = process.env.DOIN_BROWSER_OUTPUT_DIR ?? "/tmp/doin-responsive-workflows-browser";
-const widths = [320, 375, 393, 430, 1280];
+const widths = [320, 375, 390, 430, 1280];
 const title = "Weekend board games and a beginner-friendly introduction for neighbors who have never played";
 const longName = "Taylor Marie Brooks-Rivera";
 let origin;
@@ -46,7 +46,7 @@ async function assertFits(page) {
 
 async function capture(page, name, manifests, lower = false) {
   const { width, height } = page.viewportSize();
-  if (width !== 320 && width !== 393) return;
+  if (width !== 320 && width !== 390) return;
   await page.evaluate(async (lower) => {
     await document.fonts.ready;
     await Promise.all([...document.images].map((image) => image.decode().catch(() => {})));
@@ -71,7 +71,7 @@ async function capture(page, name, manifests, lower = false) {
 }
 
 async function fixtures(request) {
-  const duration = { date: "2026-11-28", startTime: "15:00", endTime: "17:00", capacity: 8 };
+  const duration = { date: "2054-11-28", startTime: "15:00", endTime: "17:00", capacity: 8 };
   const shared = {
     ...duration, description: "Bring a game you love or join a table and learn the rules together.",
     category: "Games", timezone: "Australia/Darwin",
@@ -92,12 +92,12 @@ async function fixtures(request) {
   });
   const print = await api(request, "POST", "/events", 201, maya, {
     title: "Queens Printmaking Workshop", description: "Make a small print with other Doin members.",
-    date: "2026-12-05", startTime: "13:00", endTime: "14:00", timezone: "America/New_York",
+    date: "2054-12-05", startTime: "13:00", endTime: "14:00", timezone: "America/New_York",
     location: "Queens", category: "Art", capacity: 4,
   });
   await api(request, "POST", "/events", 201, "user-sam", {
     title: "Weekend Coffee Meetup", description: "Meet for coffee, then take a walk around the neighborhood.",
-    date: "2026-11-29", startTime: "10:00", endTime: "11:30", timezone: "America/New_York",
+    date: "2054-11-29", startTime: "10:00", endTime: "11:30", timezone: "America/New_York",
     location: "West Village", category: "Social", capacity: 6,
   });
   const long = await api(request, "POST", "/events", 201, "user-taylor", {
@@ -148,7 +148,7 @@ async function main() {
     const screenshot = (name, lower) => capture(page, name, screenshots, lower);
     for (const width of widths) {
       await check(`long Event Details metadata and first-viewport RSVP at ${width} CSS px`, async () => {
-        await page.setViewportSize({ width, height: 852 });
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 852 });
         await visit(page, "/events/" + long.id, title);
         const metadata = page.locator(".event-info");
         assert.deepEqual(await metadata.locator("dt").allTextContents(), ["Date", "Location", "Time", "Time zone"]);
@@ -170,8 +170,8 @@ async function main() {
       });
     }
 
-    for (const width of [320, 393]) {
-      await page.setViewportSize({ width, height: 852 });
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 852 });
       await check(`self-hosted event is Discover-only exclusion at ${width}px`, async () => {
         await visit(page, "/events", "Discover Events");
         const results = page.getByRole("region", { name: "Event results" });
@@ -202,12 +202,13 @@ async function main() {
         await visit(page, "/events", "Discover Events");
         await link(page, "Board Game Night").waitFor();
         await filters(page).click();
-        await role(page, "radio", "Games").waitFor();
+        const category = role(page, "combobox", "Category");
+        await category.waitFor();
         await screenshot("events-filters");
-        await role(page, "radio", "Games").check();
-        await role(page, "radio", "Art").check();
-        assert.equal(await role(page, "radio", "Games").isChecked(), false);
-        await role(page, "radio", "Games").check();
+        await category.selectOption("Games");
+        await category.selectOption("Art");
+        assert.equal(await category.inputValue(), "Art");
+        await category.selectOption("Games");
         await page.locator("#event-search").fill("board");
         const target = link(page, long.title);
         await target.waitFor();
@@ -219,7 +220,7 @@ async function main() {
         await button(page, "Back to Discover Events").click();
         await target.waitFor();
         assert.equal(await page.locator("#event-search").inputValue(), "board");
-        assert.equal(await role(page, "radio", "Games").isChecked(), true);
+        assert.equal(await category.inputValue(), "Games");
         assert.equal(await page.locator(".browse-filters").getAttribute("open"), "");
         await page.waitForFunction((top) => Math.abs(window.scrollY - top) <= 2, scrollTop);
         assert(await target.evaluate((element) => document.activeElement === element));
@@ -227,10 +228,10 @@ async function main() {
         await heading(page, long.title).waitFor();
         await page.goBack();
         await target.waitFor();
-        assert.equal(await role(page, "radio", "Games").isChecked(), true);
+        assert.equal(await category.inputValue(), "Games");
         await button(page, "Clear filters").click();
         assert.equal(await page.locator("#event-search").inputValue(), "board");
-        assert.equal(await role(page, "radio", "All categories").isChecked(), true);
+        assert.equal(await category.inputValue(), "");
         await assertFits(page);
       });
 
@@ -294,6 +295,15 @@ async function main() {
         await userLink(page, longName).waitFor();
         assert.equal(await role(page, "checkbox", "Hiking").isChecked(), true);
         assert.equal(await role(page, "checkbox", "Games").isChecked(), true);
+        const chips = role(page, "list", "Active filters");
+        assert.equal(await chips.count(), 0);
+        await filters(page).click();
+        await button(chips, "Remove Hiking filter").click();
+        assert.equal(await button(chips, "Remove Hiking filter").count(), 0);
+        await screenshot("people-collapsed-filters");
+        assert(await filters(page).evaluate((element) => document.activeElement === element));
+        await button(chips, "Remove Games filter").click();
+        assert.equal(await chips.count(), 0);
         await visit(page, "/connections", "Connections");
         for (const [label, user, screenshotName] of [
           ["Incoming requests", longName, "profile-incoming"],
@@ -308,7 +318,7 @@ async function main() {
           await heading(page, "Connections").waitFor();
         }
        const suggested = section(page, "Suggested People");
-        await link(suggested, "Discover more people").waitFor();
+        await link(suggested, "Discover more").waitFor();
 
         await suggested.locator(".connection-profile-link").nth(2).waitFor();
 
@@ -322,18 +332,18 @@ async function main() {
         await screenshot("connections-lower", true);
       });
 
-      await check(`Create and Edit use native controls and live duration at ${width}px`, async () => {
+      await check(`Create and Edit use schedule pickers and live duration at ${width}px`, async () => {
         await visit(page, "/create-event", "Create an Event");
         await page.locator("#event-category").waitFor();
         assert.equal(await page.locator(".doin-form-card fieldset legend").count(), 3);
-        assert.equal(await page.locator("#event-date").getAttribute("type"), "date");
-        assert.equal(await page.locator("#event-start").getAttribute("type"), "time");
-        assert.equal(await page.locator("#event-end").getAttribute("type"), "time");
+        for (const label of ["Open calendar", "Choose start time", "Choose end time"]) {
+          assert.equal(await button(page, label).getAttribute("aria-haspopup"), "dialog");
+        }
         await assertFits(page);
         await screenshot("create");
         await screenshot("create-lower", true);
-        await page.locator("#event-start").fill("10:15");
-        await page.locator("#event-end").fill("12:00");
+        await page.locator("#event-start").fill("10:15 AM");
+        await page.locator("#event-end").fill("12:00 PM");
         await page.locator("output").getByText("Duration 1h 45m", { exact: true }).waitFor();
         await page.locator("#event-end").fill("09:00");
         await page.getByText("End time must be after start time.", { exact: true }).waitFor();
@@ -341,7 +351,7 @@ async function main() {
         assert.equal(await page.locator("output").count(), 0);
         await visit(page, "/events/event-1/edit", "Edit Event");
         await page.locator("output").getByText("Duration 2h", { exact: true }).waitFor();
-        assert.equal(await page.locator("#event-date").inputValue(), "2026-11-25");
+        assert.equal(await page.locator("#event-date").inputValue(), "2054-11-25");
         const zone = role(page, "combobox", "Time zone");
         await zone.waitFor();
         await screenshot("edit");
@@ -379,7 +389,7 @@ async function main() {
         await button(page, "Retry events").click();
         await link(page, "Board Game Night").waitFor();
         await page.locator("#event-search").fill("pottery");
-        await page.getByRole("status").getByText("No matches").waitFor();
+        await page.getByRole("status").getByText("No events match your search.").waitFor();
         await screenshot("events-empty");
         await page.locator("#event-search").fill(title);
         await link(page, title).waitFor();
@@ -448,7 +458,7 @@ async function main() {
       const suggested = section(page, "Suggested People");
       assert.equal(await userLink(suggested, "Sam Rivera").count(), 0);
       await userLink(suggested, "Chris Nguyen").waitFor();
-      await link(suggested, "Discover more people").click();
+      await link(suggested, "Discover more").click();
       await heading(page, "Discover People").waitFor();
       await expectNav(page, "People");
     });

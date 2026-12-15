@@ -26,7 +26,7 @@ The backend uses [Mocha's unit configuration](../back-end/.mocharc.json), which 
 
 ## Contract with the release workflow
 
-Keep the name `CI`, numeric workflow ID `452568100`, and path `.github/workflows/ci.yml` stable. The separate `CD` workflow audits completed CI runs. `deployment/ci-revision` checks the numeric workflow ID, repository and head repository, successful `push` to `master`, full `head_sha`, and run number. A successful pull request or feature-branch push is ineligible. CI performs verification only and uses no deployment credentials or publishing permissions. [CD integration and activation](continuous-deployment.md) · [GitHub workflow completion events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
+Keep the name `CI`, numeric workflow ID `452568100`, and path `.github/workflows/ci.yml` stable. The separate `CD` workflow audits completed CI runs. `deployment/ci-revision` checks the numeric workflow ID, repository and head repository, successful `push` to `master`, full `head_sha`, and run number. A successful pull request or feature-branch push is ineligible. CI performs verification only and uses no deployment credentials or publishing permissions. [Automatic deployment](continuous-deployment.md) · [GitHub workflow completion events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
 
 ## Verification on December 13, 2026
 
@@ -42,4 +42,4 @@ Keep the name `CI`, numeric workflow ID `452568100`, and path `.github/workflows
 
 ## GitHub-hosted verification
 
-Master CI runs 3 and 4 completed successfully with the frontend, backend, and required gate jobs. When CD reaches `master`, keep it in audit mode and compare the CD audit's run number and SHA with the next successful `master` push. Check that a PR or feature-branch completion is ineligible. [Audit-only verification](continuous-deployment.md#audit-only-verification-and-activation)
+The frontend, backend, and required gate jobs passed on hosted `master` CI. Subsequent successful `master` runs have automatically published and deployed the exact tested revision. [Example production deployment](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/actions/runs/49437496233) · [Verify an automatic release](continuous-deployment.md#verify-an-automatic-release)

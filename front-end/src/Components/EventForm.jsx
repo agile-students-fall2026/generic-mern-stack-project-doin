@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { getTimeZones } from "../api";
-import { formatEventDate } from "../eventFormat";
+import { formatEventTime } from "../eventFormat";
+import { parseEventTime } from "../eventFormValues";
 import { profileBodyFits, profilePhotoTypes } from "../profilePhoto";
 import "../styles/CreateEvent.css";
 import useApiData from "../useApiData";
@@ -9,8 +10,11 @@ import useProfilePhoto from "../useProfilePhoto";
 import useSubmission from "../useSubmission";
 import BackButton from "./BackButton";
 import CatalogStatus from "./CatalogStatus";
+import PickerSelect from "./PickerSelect";
+import DatePicker from "./DatePicker";
 import EventArtwork from "./EventArtwork";
 import Icon from "./Icon";
+import TimePicker from "./TimePicker";
 import TimeZoneSelect from "./TimeZoneSelect";
 
 const loadTimeZones = (_, signal) => getTimeZones(signal);
@@ -62,20 +66,20 @@ export default function EventForm({ event, onSave, onSuccess, onCancel, backLabe
   const { pending, error, setError, submit } = useSubmission();
   const [fieldError, setFieldError] = useState(null);
   const [date, setDate] = useState(event?.date ?? "");
-  const [start, setStart] = useState(event?.startTime ?? "");
-  const [end, setEnd] = useState(event?.endTime ?? "");
-  const duration = durationLabel(start, end);
-  const scheduleError = start && end && end <= start ? timeOrderMessage : "";
-  const endField = useRef(null);
-  useEffect(() => {
-    endField.current?.setCustomValidity(scheduleError);
-  }, [scheduleError]);
+  const [start, setStart] = useState(formatEventTime(event?.startTime));
+  const [end, setEnd] = useState(formatEventTime(event?.endTime));
+  const startTime = parseEventTime(start);
+  const endTime = parseEventTime(end);
+  const duration = durationLabel(startTime, endTime);
+  const scheduleError = startTime && endTime && endTime <= startTime ? timeOrderMessage : "";
   const categories = catalog.data ?? [];
 
   function readFields(form) {
     const fields = Object.fromEntries(
       Array.from(new FormData(form), ([key, value]) => [key, value.trim()]),
     );
+    fields.startTime = parseEventTime(fields.startTime);
+    fields.endTime = parseEventTime(fields.endTime);
     fields.capacity = Number(fields.capacity);
     return fields;
   }
@@ -126,8 +130,7 @@ export default function EventForm({ event, onSave, onSuccess, onCancel, backLabe
     }
   }
 
-  function resetFieldError(event) {
-    const edited = event.target.name;
+  function resetFieldError(edited) {
     const invalid = fieldError?.[0];
     if (invalid === edited || (invalid === "endTime" && edited === "startTime")) setFieldError(null);
   }
@@ -149,7 +152,7 @@ export default function EventForm({ event, onSave, onSuccess, onCancel, backLabe
         className="create-event-form"
         onSubmit={handleSubmit}
         onInvalid={handleInvalid}
-        onInput={resetFieldError}
+        onInput={(event) => resetFieldError(event.target.name)}
         aria-busy={pending}
       >
         <div className="doin-form-card">
@@ -166,11 +169,9 @@ export default function EventForm({ event, onSave, onSuccess, onCancel, backLabe
             <div className="create-event-field">
               <label className="doin-label" htmlFor="event-category">Category</label>
               {catalog.data && (
-                <select className="doin-input" id="event-category" name="category"
-                  defaultValue={event?.category ?? ""} {...fieldAttributes("category")} required>
-                  <option value="">Select a category</option>
-                  {categories.map((category) => <option key={category}>{category}</option>)}
-                </select>
+                <PickerSelect id="event-category" name="category" options={categories}
+                  placeholder="Select a category" defaultValue={event?.category ?? ""}
+                  {...fieldAttributes("category")} required />
               )}
               {fieldMessage("category")}
               <CatalogStatus catalog={catalog} label="Categories" />
@@ -190,27 +191,25 @@ export default function EventForm({ event, onSave, onSuccess, onCancel, backLabe
             <legend>Date and time</legend>
             <div className="create-event-field">
               <label className="doin-label" htmlFor="event-date"><Icon name="date" /> Date</label>
-              <div className="event-date-display">
-                <input className="doin-input" id="event-date" name="date" type="date" max="9999-12-31"
-                  value={date} onChange={(event) => setDate(event.target.value)} {...fieldAttributes("date")} required />
-                <span className="event-readable-date" aria-hidden="true">
-                  {formatEventDate(date, { includeYear: true }) || "Choose a date"}
-                </span>
-              </div>
+              <DatePicker id="event-date" name="date" value={date}
+                onChange={(value) => { setDate(value); resetFieldError("date"); }}
+                {...fieldAttributes("date")} required />
               {fieldMessage("date")}
             </div>
 
             <div className="create-event-times">
               <div className="create-event-field">
                 <label className="doin-label" htmlFor="event-start"><Icon name="time" /> Starts at</label>
-                <input className="doin-input" id="event-start" name="startTime" type="time"
-                  value={start} onChange={(event) => setStart(event.target.value)} {...fieldAttributes("startTime", "event-timezone-hint")} required />
+                <TimePicker id="event-start" name="startTime" title="Choose start time" value={start}
+                  onChange={(value) => { setStart(value); resetFieldError("startTime"); }}
+                  {...fieldAttributes("startTime", "event-timezone-hint")} required />
                 {fieldMessage("startTime")}
               </div>
               <div className="create-event-field">
                 <label className="doin-label" htmlFor="event-end"><Icon name="time" /> Ends at</label>
-                <input className="doin-input" id="event-end" name="endTime" type="time" ref={endField}
-                  value={end} onChange={(event) => setEnd(event.target.value)} {...fieldAttributes("endTime", "event-timezone-hint")} required />
+                <TimePicker id="event-end" name="endTime" title="Choose end time" value={end}
+                  onChange={(value) => { setEnd(value); resetFieldError("endTime"); }} validationMessage={scheduleError}
+                  {...fieldAttributes("endTime", "event-timezone-hint")} required />
                 {fieldMessage("endTime")}
               </div>
             </div>

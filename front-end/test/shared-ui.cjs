@@ -12,7 +12,7 @@ const password = "DoinBrowser1!";
 const draft = {
   title: "Coffee & Sketching",
   description: "Bring a sketchbook and spend an hour drawing over coffee. All experience levels are welcome. We’ll meet by the front entrance.",
-  date: "2026-11-28",
+  date: "2054-11-28",
   startTime: "10:30",
   endTime: "12:00",
   location: "Washington Square Park",
@@ -287,7 +287,7 @@ async function main() {
       assert(Date.now() - shownAt >= 2300, "Toast disappeared too soon");
     });
 
-    await test("form validation, native controls, touch sizes, and navbar clearance", async () => {
+    await test("form validation, schedule controls, touch sizes, and navbar clearance", async () => {
       await visit(host, "/create-event", "Create an Event");
       await host.locator("#event-category").waitFor();
       await capture(host, "15-create-event");
@@ -297,11 +297,11 @@ async function main() {
       await create.click();
       const end = host.getByLabel("Ends at", { exact: true });
       await hasFocus(end);
-      assert.equal(await end.getAttribute("type"), "time");
+      await assertSize(button(host, "Choose end time"));
       assert.equal(await end.getAttribute("aria-invalid"), "true");
       assert.equal(await end.getAttribute("aria-describedby"), "event-timezone-hint event-time-error");
       await host.getByRole("alert").filter({ hasText: "End time must be after start time." }).waitFor();
-      assert.equal(await host.getByLabel("Date", { exact: true }).getAttribute("type"), "date");
+      await assertSize(button(host, "Open calendar"));
       assert.equal(await host.getByLabel("Event Name", { exact: true }).getAttribute("required"), "");
       await capture(host, "form-validation");
       await create.evaluate((node) => node.scrollIntoView({ block: "end" }));
@@ -320,8 +320,7 @@ async function main() {
       await button(host, "Cancel Event").evaluate((node) => node.scrollIntoView({ block: "end" }));
       await assertClearOfOverlay(host, button(host, "Cancel Event"));
       await capture(host, "event-created-toast");
-      const bounds = await geometry(toast);
-      await host.mouse.move(bounds.x + 14, bounds.y + bounds.height / 2);
+      await toast.locator(".doin-toast-card").hover();
       await wait(3200);
       assert.equal(await toast.isVisible(), true);
       await button(toast, "Dismiss notification").click();

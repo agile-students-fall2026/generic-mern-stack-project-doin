@@ -4,8 +4,35 @@ import {
   eventTimestamp, formatEventDate,
   formatEventTime,
   formatEventTimeRange,
-  formatEventTimeZone
+  formatEventTimeZone,
+  hasEventEnded
 } from "../src/eventFormat.js";
+import { isEventDate, parseEventTime } from "../src/eventFormValues.js";
+
+test("events close at the end instant in their stored time zone", () => {
+  const event = { date: "2026-07-02", endTime: "10:30", timezone: "Asia/Kathmandu" };
+  const boundary = Date.parse("2026-07-02T04:45:00Z");
+  assert.equal(hasEventEnded(event, boundary - 1), false);
+  assert.equal(hasEventEnded(event, boundary), true);
+  assert.equal(hasEventEnded(event, boundary + 1), true);
+  assert.equal(hasEventEnded({ ...event, timezone: "America/New_York" }, boundary), false);
+});
+
+test("schedule fields accept calendar dates and normalize arbitrary minutes without converting zones", () => {
+  assert.equal(isEventDate("2024-02-29"), true);
+  for (const date of ["0000-01-01", "2026-02-29", "2026-04-31", "2026-1-01", ""]) {
+    assert.equal(isEventDate(date), false);
+  }
+  for (const [entered, expected] of [
+    ["12:00 AM", "00:00"], ["12:59 PM", "12:59"], [" 1:07pm ", "13:07"],
+    ["9:37 AM", "09:37"], ["23:51", "23:51"],
+  ]) {
+    assert.equal(parseEventTime(entered), expected);
+  }
+  for (const time of ["12:60 AM", "0:05 AM", "13:11 PM", "24:00", "1:2", ""]) {
+    assert.equal(parseEventTime(time), "");
+  }
+});
 
 test("event dates preserve the stored day in different viewer time zones", () => {
   const previousZone = process.env.TZ;

@@ -4,20 +4,20 @@ The Doin mobile web app front-end: React + Vite, React Router for navigation, Ta
 
 ## Prerequisites
 
-- Node.js 22.22 or newer (React Router 8.5 requires Node 22.22+, React 19.2.7+, Vite 7+)
+- Node.js 22.22.0 or newer
 - npm
 
 ## Setup
 
 From this directory (front-end/):
 
-    npm install
+    npm ci
 
 ## Run locally
 
     npm run dev
 
-Then open the local URL Vite prints (default http://localhost:5173).
+Start the Express API with the private grading environment before opening the URL Vite prints. Follow the [local setup](../README.md#run-locally) for both services.
 
 ## Build for production
 
@@ -26,5 +26,5 @@ Then open the local URL Vite prints (default http://localhost:5173).
 ## Notes
 
 - All components are functional components written in JSX.
-- Routing uses React Router (installed; routes are wired up in src/App.jsx as screens are built).
-- Styling uses Tailwind CSS v4 through the Vite plugin (configured in vite.config.js; src/index.css imports Tailwind).
+- Routing uses React Router 8. The application routes are defined in `src/App.jsx`.
+- Styling uses Tailwind CSS 4 through the Vite plugin and Doin’s shared CSS tokens.

@@ -14,7 +14,7 @@ export default function UserProfile({
   imageUrl,
   stats,
   headingRef,
-  sharedInterests = [],
+  sharedInterests,
   children,
   onBack,
   backAriaLabel = "Go back",
@@ -24,6 +24,8 @@ export default function UserProfile({
   const [unavailablePhoto, setUnavailablePhoto] = useState(null);
   const photo = imageUrl?.trim();
   const hasPhoto = Boolean(photo && photo !== unavailablePhoto);
+  const uniqueInterests = [...new Set(interests)];
+  const sharedCount = uniqueInterests.filter((interest) => sharedInterests?.includes(interest)).length;
 
   return (
     <main className="user-profile-page doin-page doin-page--app">
@@ -79,33 +81,29 @@ export default function UserProfile({
       </section>
 
       <section className="user-profile-section">
-        <h2>Interests</h2>
-
-        <div className="user-profile-interests">
-          {interests.length > 0 ? (
-            interests.map((interest) => (
-              <span className="user-profile-interest" key={interest}>
-                {interest}
-              </span>
-            ))
-          ) : (
-            <p>No interests selected yet.</p>
+        <div className="user-profile-interest-heading">
+          <h2>Interests</h2>
+          {sharedCount > 0 && (
+            <span>{sharedCount} shared {sharedCount === 1 ? "interest" : "interests"}</span>
           )}
         </div>
+        {uniqueInterests.length > 0 ? (
+          <ul className="user-profile-interests" aria-label="Interests" role="list">
+            {uniqueInterests.map((interest) => {
+              const shared = sharedInterests?.includes(interest);
+              return (
+                <li className="user-profile-interest" key={interest}
+                  data-shared={shared ? "" : undefined}
+                  data-public={sharedInterests ? "" : undefined}>
+                  {shared && <Icon name="check" />}
+                  {interest}
+                  {shared && <span className="doin-sr-only"> Shared interest</span>}
+                </li>
+              );
+            })}
+          </ul>
+        ) : <p>No interests selected yet.</p>}
       </section>
-
-      {sharedInterests.length > 0 && (
-        <section className="user-profile-section">
-          <h2>Shared interests</h2>
-          <div className="user-profile-interests">
-            {sharedInterests.map((interest) => (
-              <span className="user-profile-interest" key={interest}>
-                {interest}
-              </span>
-            ))}
-          </div>
-        </section>
-      )}
 
       {children && <div className="user-profile-actions">{children}</div>}
 

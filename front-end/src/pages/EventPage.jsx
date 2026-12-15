@@ -5,7 +5,7 @@ import { useReturnTo } from "../viewHistory";
 import BackButton from "../Components/BackButton";
 import EventDetails from "./EventDetails";
 
-export default function EventPage({ currentUser, refreshKey }) {
+export default function EventPage({ currentUser, refreshKey, eventCancellations }) {
   const { eventId } = useParams();
   const { search, state } = useLocation();
   const from = new URLSearchParams(search).get("from");
@@ -18,6 +18,9 @@ export default function EventPage({ currentUser, refreshKey }) {
   const organizer = useApiData(event?.organizerId ?? null, getUserById, refreshKey);
   const isHost = event?.organizerId === currentUser.id;
   const organizerProfile = organizer.data ?? (isHost ? currentUser : null);
+  const status = eventCancellations.statusById.get(eventId) === "cancelled"
+    ? "cancelled"
+    : event?.status;
 
   if (eventData.loading) return <p className="event-details doin-page doin-page--app" role="status">Loading event details...</p>;
 
@@ -37,11 +40,13 @@ export default function EventPage({ currentUser, refreshKey }) {
     <EventDetails
       event={{
         ...event,
+        status,
         organizer: organizerProfile?.name || event.organizerName || event.organizerId || "Unknown organizer",
         organizerImage: organizerProfile?.imageUrl,
       }}
       currentUser={currentUser}
-      canManage={isHost && event.status === "active"}
+      canManage={isHost && status === "active"}
+      eventCancellations={eventCancellations}
       onBack={onBack}
       backLabel={backLabel}
       editSearch={search}

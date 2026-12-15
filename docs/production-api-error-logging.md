@@ -19,20 +19,19 @@ Login and registration explicitly return 415 for unsupported content types. The 
 
 Startup and shutdown diagnostics are separate process messages. Database connection and index initialization failures emit fixed messages for the step that failed. HTTP bind failures emit an allowlisted error code or `HTTP_LISTEN_FAILED`. A failed database disconnect allows up to one second for its fixed stderr message to flush before the process exits with status 1.
 
-## systemd and Docker
+## Docker Compose logs
 
-Use the installed backend service unit name on the Droplet. `doin.service` is an example. The deployed unit must send standard error to the journal, as it does with systemd's default stream settings. [journalctl reference](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html)
+The Droplet runs the `app` service in the `doin` Compose project. Docker’s local logging driver captures the container’s standard output and standard error. [Docker logging reference](https://docs.docker.com/engine/logging/)
 
 ```bash
-sudo journalctl -u doin.service --since '30 minutes ago' -o cat --grep '"event":"api_error"'
+sudo env DOIN_ENV_FILE=/etc/doin/compose.env \
+  docker compose -f /etc/doin/release-compose.yaml logs --since 30m app
 ```
-
-In Docker, the same output goes through the container's standard error stream. With a logging driver that supports local reads, use `docker logs --since 30m <backend-container>` or `docker compose logs --since 30m <backend-service>`. [Docker logging reference](https://docs.docker.com/engine/logging/)
 
 ## Verification after deployment
 
-1. Confirm that the backend startup message appears in its journal and note the time window for the checks.
+1. Confirm that the backend startup message appears in the container logs and note the time window for the checks.
 2. Send credential-free requests over the approved HTTPS origin. `/api/health` should return 200. `/api/users/me` should return 401 `AUTH_REQUIRED`. An unused API path should return 404 `NOT_FOUND`. These requests should add no `api_error` entries.
 3. Verify positive 5xx logging with the production-mode regression suite or in an isolated staging environment. On the live service, use a naturally occurring 5xx if one is available. Compare its time, method, and route with the entry. Keep failure injection off the live service.
 
-The app has no request correlation identifier. Compare nearby records by timestamp, method, area, and route. The log write is best effort, and journal or Docker retention follows host configuration. This logger covers errors that reach the Express handler. Reverse-proxy failures, process crashes, and any access logging configured outside the app have their own diagnostics and retention settings.
+Compare nearby records by timestamp, method, area, and route. The log write is best effort, and Docker retention follows host configuration. This logger covers errors that reach the Express handler. Reverse-proxy failures, process crashes, and access logs have their own diagnostics and retention settings.

@@ -154,14 +154,8 @@ const requestProfiles = useApiData(
           <section className="connections-section">
             <h2>Incoming requests</h2>
             {incomingPeople.length === 0 && !refreshing && (
-  <div className="connection-empty">
-    <p><strong>No incoming requests.</strong></p>
-
-    <p>
-      Connection requests from other people will appear here.
-    </p>
-  </div>
-)}
+              <p className="connection-empty">No incoming requests.</p>
+            )}
             {incomingPeople.map((user) => (
               <ConnectionCard person={user} kind="request" key={user.requestId}>
                 <button
@@ -186,16 +180,9 @@ const requestProfiles = useApiData(
 
           <section className="connections-section">
             <h2>Outgoing requests</h2>
-           {sentPeople.length === 0 && !refreshing && (
-  <div className="connection-empty">
-    <p><strong>No sent requests yet.</strong></p>
-
-    <p>
-      Explore Discover People to find someone you would
-      like to connect with.
-    </p>
-  </div>
-)}
+            {sentPeople.length === 0 && !refreshing && (
+              <p className="connection-empty">No sent requests yet.</p>
+            )}
             {sentPeople.map((person) => (
               <ConnectionCard person={person} kind="outgoing" key={person.id}>
                 <button
@@ -213,28 +200,20 @@ const requestProfiles = useApiData(
           <section className="connections-section">
             <h2>Accepted connections</h2>
             {connectedUsers.length === 0 && !refreshing && (
-  <div className="connection-empty">
-    <p><strong>No accepted connections yet.</strong></p>
-
-    <p>
-      Meet new people and start building your connections.
-    </p>
-
-    <Link
-      to="/discover"
-      className="doin-button doin-button--secondary"
-    >
-      Find people to connect with
-    </Link>
-  </div>
-)}
+              <p className="connection-empty">No accepted connections yet.</p>
+            )}
             {connectedUsers.map((user) => (
               <ConnectionCard person={user} kind="accepted" key={user.id} />
             ))}
           </section>
 
           <section className="connections-section">
-            <h2>Suggested People</h2>
+            <header className="connections-section-header">
+              <h2>Suggested People</h2>
+              <Link to="/discover" className="connection-nav-link connection-more-link">
+                Discover more <Icon name="next" />
+              </Link>
+            </header>
 
             {suggestionsLoading && (
               <p role="status">Loading suggestions...</p>
@@ -269,18 +248,13 @@ const requestProfiles = useApiData(
               !suggestionsRefreshing &&
               !checking &&
               !suggestedUsers.length && (
-                <div className="connection-empty">
+                <div className="doin-card connection-suggestions-empty">
                   <p><strong>No suggestions right now.</strong></p>
-
-                  <p>
-                    Explore events to meet people who share your interests.
-                  </p>
-
-                  <Link
-                    to="/events"
-                    className="doin-button doin-button--secondary"
-                  >
-                    Discover events
+                  <p className="connection-empty">Explore events to meet people who share your interests.</p>
+                  <Link to="/events" className="connection-nav-link connection-events-link">
+                    <Icon name="date" />
+                    <span>Discover Events</span>
+                    <Icon name="next" className="connection-link-chevron" />
                   </Link>
                 </div>
               )}
@@ -298,12 +272,6 @@ const requestProfiles = useApiData(
               </ConnectionCard>
             ))}
 
-            <Link
-              to="/discover"
-              className="doin-button connection-discover-more"
-            >
-              <Icon name="next" /> Discover more people
-            </Link>
           </section>
         </>
       )}

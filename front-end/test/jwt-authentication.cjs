@@ -236,7 +236,11 @@ async function main() {
 
     await page.route("**/api/auth/logout", (route) => route.abort(), { times: 1 });
     await button(page, "Log Out").click();
-    await page.getByRole("alert").filter({ hasText: networkMessage }).waitFor();
+    const logoutMessage = "Could not confirm logout. Couldn't confirm whether the request succeeded. Check whether the action completed before trying again.";
+    await page.getByRole("region", { name: "Notification", exact: true })
+      .locator(".doin-toast--error").getByText(logoutMessage, { exact: true }).waitFor();
+    await page.locator("[aria-live=assertive]")
+      .getByText(logoutMessage, { exact: true }).waitFor({ state: "attached" });
     assert.equal(new URL(page.url()).pathname, "/profile");
     assert.equal((await getCookie(page, origin)).value, cookie.value);
     await button(page, "Log Out").click();

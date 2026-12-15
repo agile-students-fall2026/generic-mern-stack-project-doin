@@ -400,8 +400,9 @@ async function main() {
     await scenario("canonical categories in Discover, Create, and Edit with form retry", async () => {
       await nav(alice, "Events");
       await alice.locator(".event-filters summary").click();
-      await alice.getByRole("radio", { name: "Games", exact: true }).waitFor();
-      assert.deepEqual((await alice.locator(".browse-filter-choice span").allTextContents()).slice(1), categories);
+      const categoryFilter = alice.getByRole("combobox", { name: "Category", exact: true });
+      await categoryFilter.waitFor();
+      assert.deepEqual((await categoryFilter.locator("option").allTextContents()).slice(1), categories);
       await retryCatalog(alice, "/api/events/categories", "Categories",
         () => link(alice, "Create event").click(), async () => {
           assert(await submit(alice).isDisabled());
@@ -411,7 +412,7 @@ async function main() {
       assert.deepEqual((await alice.locator("#event-category option").allTextContents()).slice(1), categories);
       assert.equal(await alice.locator("#event-title").inputValue(), "Long content layout event");
       for (const [field, value] of Object.entries({
-        description: "A test event", date: "2026-12-06", start: "12:00",
+        description: "A test event", date: "2054-12-06", start: "12:00",
         end: "14:00", location: "New York", capacity: "10",
       })) {
         await alice.locator("#event-" + field).fill(value);

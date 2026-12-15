@@ -12,6 +12,8 @@
   line-height: 1.25;
 }
 
+.event-filter-category { grid-column: 1 / -1; }
+
 .event-filter-fields .doin-input {
   width: 100%;
   border-radius: 8px;

@@ -6,7 +6,7 @@ const { startBrowserServer } = require("./browser-server.cjs");
 const repo = path.resolve(process.env.DOIN_REPO_DIR ?? path.join(__dirname, "../.."));
 const clientDirectory = process.env.DOIN_CLIENT_DIR ?? path.join(repo, "front-end/dist");
 const output = process.env.DOIN_BROWSER_OUTPUT_DIR ?? "/tmp/doin-timezones-organizers-and-people-browser";
-const schedule = { date: "2026-12-08", startTime: "09:15", endTime: "10:45" };
+const schedule = { date: "2054-12-08", startTime: "09:15", endTime: "10:45" };
 let origin;
 let requestHeaders;
 let signInAs;
@@ -141,7 +141,7 @@ async function main() {
         ["Pacific/Chatham", "GMT+13:45"], ["America/St_Johns", "GMT-03:30"],
       ]) {
         const formatter = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" });
-        const offset = formatter.formatToParts(new Date("2026-12-08T12:00:00Z"))
+        const offset = formatter.formatToParts(new Date("2054-12-08T12:00:00Z"))
           .find((part) => part.type === "timeZoneName");
         assert.equal(offset.value, expected);
       }
@@ -313,11 +313,8 @@ await check("[Maurice] Shared interests display accurately on mobile", async () 
     ["Hiking"]
   );
 
-  // Taylor's remaining interests should stay visible.
-  assert.equal(
-    await taylor.locator(".other-interests").innerText(),
-    "Music · Games"
-  );
+  assert.equal(await taylor.locator(".shared-interest-label").innerText(), "1 shared interest");
+  assert.equal(await taylor.locator(".other-interests").count(), 0);
 
   // Alex and Priya have no shared interests.
   assert.equal(
@@ -337,8 +334,8 @@ await check("[Maurice] Shared interests display accurately on mobile", async () 
 
   // Verify card readability at different mobile widths.
   try {
-    for (const width of [320, 393]) {
-      await owner.setViewportSize({ width, height: 852 });
+    for (const { width, height } of [{ width: 320, height: 852 }, { width: 390, height: 844 }]) {
+      await owner.setViewportSize({ width, height });
 
       for (const card of [taylor, priya]) {
         assert(await card.isVisible());
@@ -352,6 +349,15 @@ await check("[Maurice] Shared interests display accurately on mobile", async () 
 
       await capture(owner, "shared-interests");
     }
+
+    await taylor.click();
+    await owner.getByRole("heading", { name: "Taylor Brooks", level: 1 }).waitFor();
+    assert.equal(await heading(owner, "Shared interests").count(), 0);
+    assert.equal(await owner.getByText("1 shared interest", { exact: true }).count(), 1);
+    assert.equal(await owner.locator(".user-profile-interest").count(), 3);
+    assert.deepEqual(await owner.getByRole("list", { name: "Interests" })
+      .getByRole("listitem").allTextContents(), ["Hiking Shared interest", "Music", "Games"]);
+    await capture(owner, "public-profile-interests");
   } finally {
     await owner.setViewportSize({ width: 393, height: 852 });
   }
@@ -509,14 +515,8 @@ const loseResponse = async (route) => {
     assert.equal(matching[0].status, "pending");
     assert.equal(attempts, 1);
 
-await owner.getByRole("alert").filter({
-  hasText: "Check whether the action completed before trying again."
-}).waitFor();
-
-assert.equal(
-  await owner.locator(".doin-toast--success").count(),
-  0
-);
+    await verifyFeedback(owner, "Connection request sent.");
+    assert.equal(await owner.getByRole("alert").count(), 0);
   } finally {
     await owner.unroute(pattern, loseResponse);
   }
@@ -563,6 +563,8 @@ await check("[Maurice] Recovers from concurrent reverse-direction requests", asy
 
     await button(owner, "Accept").waitFor();
     await button(owner, "Decline").waitFor();
+    await verifyFeedback(owner, "This person has already sent you a request.");
+    assert.equal(await owner.getByRole("alert").count(), 0);
 
     assert.equal(attempts, 1);
 
@@ -786,10 +788,12 @@ const chris = await setUpPage(
 );
 
 await check("[Maurice] Discovery ranking and cards handle empty interests", async () => {
+  await api(peer.request, "PATCH", "/users/user-taylor",
+    200, "user-taylor", { interests: ["Hiking", "Music", "Games", "Food"] });
   await api(
     sam.request, "PATCH", "/users/user-sam",
     200, "user-sam",
-    { interests: ["Hiking", "Music", "Games"] }
+    { interests: ["Hiking", "Music", "Games", "Food"] }
   );
 
   await api(
@@ -813,16 +817,20 @@ await check("[Maurice] Discovery ranking and cards handle empty interests", asyn
       "Taylor Brooks",
       "Alex Morgan",
       "Jordan Lee",
-      "Chris Nguyen",
-      "Priya Patel"
+      "Priya Patel",
+      "Chris Nguyen"
     ]
   );
 
-  // Taylor shares all three selected interests.
+  // Taylor shares four interests, with three named in the preview.
   assert.deepEqual(
     await taylor.locator(".shared-interest").allTextContents(),
     ["Hiking", "Music", "Games"]
   );
+  assert.equal(await taylor.locator(".shared-interest-label").innerText(), "4 shared interests");
+  assert.equal(await taylor.locator(".interest-overflow [aria-hidden]").innerText(), "+1");
+  await api(peer.request, "PATCH", "/users/user-taylor",
+    200, "user-taylor", { interests: ["Hiking", "Music", "Games"] });
 
   // Chris has an empty interest list.
   assert.equal(
@@ -834,9 +842,7 @@ await check("[Maurice] Discovery ranking and cards handle empty interests", asyn
     "No shared interests"
   );
 
-  assert.equal(
-    await chrisCard.locator(".other-interests").count(), 0
-  );
+  assert.equal(await chrisCard.locator(".other-interests").count(), 0);
 
   // Clear the signed-in user's interests.
   await api(
@@ -1044,10 +1050,15 @@ await check("[Maurice] Connection lifecycle matches backend records", async () =
 
   await verifyRelationship("pending");
 
-  // Successfully retry the decline.
+  // Recover when the retry commits but its response is lost.
+  await chris.route("**/api/connections/requests/" + request.id, async (route) => {
+    assert.equal((await route.fetch()).status(), 200);
+    await route.abort("failed");
+  }, { times: 1 });
   await button(chris, "Decline").click();
 
-  await verifyFeedback(chris, "Connection request declined.");
+  await verifyFeedback(chris, "This connection request is no longer pending.");
+  assert.equal(await chris.getByRole("alert").count(), 0);
   await verifyRelationship("none");
 
   // Send another request.
@@ -1073,10 +1084,15 @@ await check("[Maurice] Connection lifecycle matches backend records", async () =
 
   await verifyRelationship("pending");
 
-  // Successfully retry cancellation.
+  // Recover the pending-list change when cancellation commits without a response.
+  await sam.route("**/api/connections/requests/" + secondRequest.id, async (route) => {
+    assert.equal((await route.fetch()).status(), 200);
+    await route.abort("failed");
+  }, { times: 1 });
   await button(sam, "Cancel request").click();
 
-  await verifyFeedback(sam, "Connection request cancelled.");
+  await verifyFeedback(sam, "This connection request is no longer pending.");
+  assert.equal(await sam.getByRole("alert").count(), 0);
   await verifyRelationship("none");
 
   // Send a third request and accept it.
@@ -1250,7 +1266,7 @@ await check("[Maurice] People empty states provide useful next actions", async (
     }).waitFor();
 
     await sam.getByRole("link", {
-      name: "Discover events",
+      name: "Discover Events",
       exact: true
     }).click();
 
@@ -1309,7 +1325,7 @@ await check("[Maurice] Connection empty states are distinct from failures", asyn
 
   // Navigate to People Discovery from the empty state.
   await sam.getByRole("link", {
-    name: "Find people to connect with",
+    name: "Discover more",
     exact: true
   }).click();
 
@@ -1460,6 +1476,8 @@ await check("[Maurice] Lost accept and disconnect responses recover profile coun
     await button(owner, "Accept").click();
     await button(owner, "Disconnect").waitFor();
     await waitForCount(initialCount + 1);
+    await verifyFeedback(owner, "Connection request accepted.");
+    assert.equal(await owner.getByRole("alert").count(), 0);
 
     assert.equal(await count(), initialCount + 1);
     assert.equal(accepts, 1);
@@ -1531,6 +1549,8 @@ await check("[Maurice] Lost accept and disconnect responses recover profile coun
     await button(owner, "Send connection request").waitFor();
 
     await waitForCount(initialCount);
+    await verifyFeedback(owner, "Connection removed.");
+    assert.equal(await owner.getByRole("alert").count(), 0);
 
     assert.equal(await count(), initialCount);
     assert.equal(disconnects, 1);
