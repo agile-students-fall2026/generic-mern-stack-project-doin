@@ -28,5 +28,7 @@ export function getInterestLabel(value) {
 
 export function matchInterestLabels(values, query) {
   const term = query.toLowerCase();
-  return values.filter((value) => getInterestLabel(value).toLowerCase().includes(term));
+  return values.filter((value) =>
+    value.toLowerCase().includes(term) || getInterestLabel(value).toLowerCase().includes(term)
+  );
 }

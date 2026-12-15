@@ -7,7 +7,7 @@ RUN npm ci --no-audit --no-fund
 COPY front-end/index.html front-end/vite.config.js ./
 COPY front-end/src/ ./src/
 COPY front-end/public/ ./public/
-COPY back-end/src/shared/eventTiming.js /app/back-end/src/shared/eventTiming.js
+COPY back-end/src/shared/eventTiming.js back-end/src/shared/interestCatalog.js /app/back-end/src/shared/
 RUN npm run build
 
 FROM base AS runtime

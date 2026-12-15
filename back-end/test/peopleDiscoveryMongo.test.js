@@ -94,6 +94,17 @@ describe("[Alp] MongoDB people discovery", function () {
     expect(capturedFilter.interests).to.deep.equal({ $all: ["Coffee", "Hiking"] });
   });
 
+  for (const [search, stored] of [["gAmEs", "Games"], ["gAmInG", "Games"],
+    ["mOvIeS", "Movies"], ["mOvIe NiGhTs", "Movies"]]) {
+    it(`finds the ${stored} interest when searching for ${search}`, async function () {
+      const res = await request(app).get("/api/users").set("Cookie", auth.cookie("user-alex"))
+        .query({ search });
+
+      expect(res.status).to.equal(200);
+      expect(capturedFilter.$or).to.deep.include({ interests: { $in: [stored] } });
+    });
+  }
+
   it("requires every selected interest to match", async function () {
     await request(app).get("/api/users").set("Cookie", auth.cookie("user-alex")).query({ interest: ["Coffee", "Hiking"] });
 
