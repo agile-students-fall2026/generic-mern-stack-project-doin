@@ -51,11 +51,12 @@ export default function Connections({ userId, relationships, refreshKey }) {
     ...outgoingRequests.map((request) => request.recipientId),
   ];
   const missingIds = [...new Set(pendingIds.filter((id) => !profiles.has(id)))].sort();
-  const requestProfiles = useApiData(
-    !directory.loading && missingIds.length > 0 ? JSON.stringify(missingIds) : null,
-    loadRequestProfiles,
-    refreshKey,
-  );
+
+const requestProfiles = useApiData(
+  missingIds.length > 0 ? JSON.stringify(missingIds) : null,
+  loadRequestProfiles,
+  refreshKey,
+);
   for (const person of requestProfiles.data ?? []) {
     profiles.set(person.id, person);
   }
@@ -72,8 +73,10 @@ export default function Connections({ userId, relationships, refreshKey }) {
   const suggestedUsers = availableUsers.filter((person) =>
     person.id !== userId && !connectedIds.has(person.id) && !incomingIds.has(person.id) && !outgoingIds.has(person.id)
   ).slice(0, 3);
-  const loading = relationships.loading || directory.loading || requestProfiles.loading;
-  const checking = refreshing || directory.refreshing || requestProfiles.refreshing;
+  const loading = relationships.loading;
+  const checking = refreshing;
+  const suggestionsLoading = directory.loading;
+  const suggestionsRefreshing = directory.refreshing;
 
   function actionProps(id, type) {
     return { disabled: busy, "aria-busy": pendingAction?.id === id && pendingAction?.type === type };
@@ -117,17 +120,20 @@ export default function Connections({ userId, relationships, refreshKey }) {
       )}
       {!error && loading && <p role="status">Loading connections...</p>}
       {!error && !loading && data && (
-        <>
-          {directory.error && (
-            <p className="doin-field-error connection-message" role="alert">
-              Suggestions could not be loaded. {directory.error}
-            </p>
-          )}
-          {requestProfiles.error && (
-            <p className="doin-field-error connection-message" role="alert">
-              Request profiles could not be loaded. {requestProfiles.error}
-            </p>
-          )}
+  <>
+    {requestProfiles.loading && (
+      <p role="status">Loading request profiles...</p>
+    )}
+
+    {!requestProfiles.loading && requestProfiles.refreshing && (
+      <p role="status">Refreshing request profiles...</p>
+    )}
+
+    {requestProfiles.error && (
+      <p className="doin-field-error connection-message" role="alert">
+        Request profiles could not be loaded. {requestProfiles.error}
+      </p>
+    )}
 
           <section className="connections-section">
             <h2>Incoming requests</h2>
@@ -184,28 +190,66 @@ export default function Connections({ userId, relationships, refreshKey }) {
           </section>
 
           <section className="connections-section">
-            <h2>Suggested People</h2>
-            {!directory.error && !checking && !suggestedUsers.length && (
-  <p className="connection-empty">
-    No suggestions right now.
-  </p>
-)}
-            {suggestedUsers.map((user) => (
-              <ConnectionCard person={user} kind="suggested" key={user.id}>
-                <button
-                  type="button"
-                  className="doin-button doin-button--primary"
-                  onClick={() => send(user.id)}
-                  {...actionProps(user.id, "send")}
-                >
-                  Connect
-                </button>
-              </ConnectionCard>
-            ))}
-            <Link to="/discover" className="doin-button connection-discover-more">
-              <Icon name="next" /> Discover more people
-            </Link>
-          </section>
+  <h2>Suggested People</h2>
+
+  {suggestionsLoading && (
+    <p role="status">Loading suggestions...</p>
+  )}
+
+  {!suggestionsLoading && suggestionsRefreshing && (
+    <p role="status">Refreshing suggestions...</p>
+  )}
+
+  {directory.error && (
+    <>
+      <p
+        className="doin-field-error connection-message"
+        role="alert"
+      >
+        Suggestions could not be loaded. {directory.error}
+      </p>
+
+      <button
+        type="button"
+        className="doin-button doin-button--secondary"
+        onClick={directory.invalidate}
+        disabled={suggestionsLoading || suggestionsRefreshing}
+      >
+        Retry suggestions
+      </button>
+    </>
+  )}
+
+  {!directory.error &&
+    !suggestionsLoading &&
+    !suggestionsRefreshing &&
+    !checking &&
+    !suggestedUsers.length && (
+      <p className="connection-empty">
+        No suggestions right now.
+      </p>
+    )}
+
+  {suggestedUsers.map((user) => (
+    <ConnectionCard person={user} kind="suggested" key={user.id}>
+      <button
+        type="button"
+        className="doin-button doin-button--primary"
+        onClick={() => send(user.id)}
+        {...actionProps(user.id, "send")}
+      >
+        Connect
+      </button>
+    </ConnectionCard>
+  ))}
+
+  <Link
+    to="/discover"
+    className="doin-button connection-discover-more"
+  >
+    <Icon name="next" /> Discover more people
+  </Link>
+</section>
         </>
       )}
     </main>
