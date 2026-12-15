@@ -61,12 +61,15 @@ export default function DiscoverPeople({ refreshKey, userId, relationships,curre
             </div>
           </fieldset>
         )}
-        {catalog.loading && <CatalogStatus catalog={catalog} label="Interests" />}
+       <CatalogStatus catalog={catalog} label="Interests" />
       </BrowseFilters>
       {catalog.error && <CatalogStatus catalog={catalog} label="Interests" />}
 
       <section className="browse-results" aria-label="People results">
         {waiting && <p role="status">Loading people...</p>}
+        {!waiting && !error && directory.refreshing && (
+          <p role="status">Refreshing people...</p>
+        )}
         {!waiting && error && (
           <div className="browse-message">
             <p role="alert" className="doin-field-error">
@@ -78,7 +81,12 @@ export default function DiscoverPeople({ refreshKey, userId, relationships,curre
             </button>
           </div>
         )}
-        {!waiting && !error && people.length === 0 && <p className="browse-message" role="status">No people found.</p>}
+       {!waiting && !error && !directory.refreshing &&
+  people.length === 0 && (
+    <p className="browse-message" role="status">
+      No people found.
+    </p>
+)}
         {!waiting && !error && people.map((person) => <PersonCard person={person} key={person.id} currentUserInterests={currentUserInterests} />)}
       </section>
     </main>

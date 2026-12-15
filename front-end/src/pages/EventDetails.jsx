@@ -214,6 +214,7 @@ const EventDetails = (props) => {
 
   return (
     <main className="event-details doin-page doin-page--app">
+      {props.refreshing && (<p role="status">Refreshing event details...</p>)}
       <BackButton onClick={onBack} ariaLabel={`Back to ${props.backLabel}`} label={props.backLabel} />
 
       <article className={`event-details-card${event.title.length > 60 ? " event-details-long" : ""}`}>
@@ -289,8 +290,10 @@ const EventDetails = (props) => {
             <div className="attendee-list" id={attendeeListId} hidden={!showAttendees}>
               {showAttendees && (
                 <>
-                  {(attendees.loading || attendees.invalidated) && <p role="status">Loading attendees...</p>}
-                  {!attendees.invalidated && (attendees.error || attendees.data?.partial) && (
+                  {attendees.loading && (<p role="status">Loading attendees...</p>)}
+
+                  {!attendees.loading && attendees.refreshing && (<p role="status">Refreshing attendees...</p>)}
+                  {!attendees.loading && !attendees.refreshing && (attendees.error || attendees.data?.partial) && (
                     <>
                       <p className="doin-field-error" role="alert">
                         {attendees.error || "Some attendee profiles could not be loaded."}

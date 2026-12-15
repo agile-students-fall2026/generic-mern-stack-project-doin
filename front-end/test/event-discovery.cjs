@@ -402,6 +402,63 @@ async function main() {
       await api(hostContext, "DELETE", "/events/" + broken.id, 200, undefined, host.id);
     });
 
+await check("[Maurice] Event refresh retains existing results and clears its indicator", async () => {
+  await visitDiscovery(guest);
+
+  await heading(guest, "Tennis Meetup").waitFor();
+
+  const pattern = "**/api/events";
+
+  let release;
+
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+
+  const hold = async (route) => {
+    await held;
+    await route.continue();
+  };
+
+  await guest.route(pattern, hold);
+
+  const indicator = results(guest).getByText(
+    "Refreshing events…",
+    { exact: true }
+  );
+
+  try {
+    await Promise.all([
+      guest.waitForRequest(pattern),
+      guest.evaluate(() =>
+        window.dispatchEvent(new Event("focus"))
+      )
+    ]);
+
+    await indicator.waitFor();
+
+    // Existing data must remain visible.
+    assert.equal(
+      await heading(guest, "Tennis Meetup").isVisible(),
+      true
+    );
+
+    assert(
+      await guest.locator(".event-card").count() > 0
+    );
+
+    release();
+
+    // Loading indicator must disappear.
+    await indicator.waitFor({ state: "hidden" });
+
+    await heading(guest, "Tennis Meetup").waitFor();
+  } finally {
+    release();
+    await guest.unroute(pattern, hold);
+  }
+});
+
     await check("foreground refresh keeps filtered results current across users", async () => {
       await visitDiscovery(guest);
       await filterResponse(guest, { search: "Freshness" }, () => guest.locator("#event-search").fill("Freshness"));

@@ -9,7 +9,7 @@ import useApiData from "../useApiData";
 export default function Profile({ userId, refreshKey }) {
   const { logout, authPending } = useAuth();
   const [logoutError, setLogoutError] = useState("");
-  const { data: profile, loading, error, invalidate } = useApiData(userId, getUserById, refreshKey);
+  const { data: profile, loading,refreshing, error, invalidate } = useApiData(userId, getUserById, refreshKey);
 
   async function handleLogout() {
     if (authPending) return;
@@ -64,6 +64,7 @@ export default function Profile({ userId, refreshKey }) {
       <Link to="/edit-profile" className="doin-button doin-button--primary">
         <Icon name="edit" /> Edit Profile
       </Link>
+      {refreshing && ( <p role="status">Refreshing your profile...</p>)}
       <div className="user-profile-secondary-actions">
         <Link to="/my-events?tab=joined" className="doin-button doin-button--secondary">My Events</Link>
         {logoutButton}

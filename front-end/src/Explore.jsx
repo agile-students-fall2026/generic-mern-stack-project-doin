@@ -33,8 +33,12 @@ export default function Explore({ refreshKey, userId }) {
   const allEvents = useApiData("events", loadEvents, refreshKey);
   const filteredEvents = useApiData(query, loadFilteredEvents, refreshKey, 250);
   const results = hasQuery ? filteredEvents : allEvents;
-  const waiting = results.loading || (results.invalidated && !results.data);
-  const events = (results.data ?? []).filter((event) => event.organizerId !== userId);
+  const events = (results.data ?? []).filter(
+  (event) => event.organizerId !== userId
+);
+
+  const waiting = results.loading ||
+  (results.refreshing && events.length === 0);
   const locations = [...new Set((allEvents.data ?? [])
     .filter((event) => event.organizerId !== userId).map((event) => event.location))].sort();
   if (location && !locations.includes(location)) locations.push(location);
@@ -96,10 +100,10 @@ export default function Explore({ refreshKey, userId }) {
               onChange={(event) => update({ date: event.target.value })} />
           </div>
         </div>
-        {catalog.loading && <CatalogStatus catalog={catalog} label="Categories" />}
+       
       </BrowseFilters>
 
-      {catalog.error && (
+      {(catalog.loading || catalog.refreshing || catalog.error) && (
         <div className="browse-message">
           <CatalogStatus catalog={catalog} label="Categories" onRetry={() => {
             filterSummary.current?.focus();
@@ -109,9 +113,19 @@ export default function Explore({ refreshKey, userId }) {
       )}
 
       <section className="browse-results event-results" aria-label="Event results">
-        {waiting && (
-          <div className="browse-message" role="status"><h2>{hasQuery ? "Searching events…" : "Loading events…"}</h2></div>
-        )}
+       {waiting && (
+  <div className="browse-message" role="status">
+    <h2>
+      {results.loading
+        ? hasQuery ? "Searching events…" : "Loading events…"
+        : "Refreshing events…"}
+    </h2>
+  </div>
+)}
+
+{!waiting && results.refreshing && (
+  <p role="status">Refreshing events…</p>
+)}
         {!waiting && results.error && (
           <div className="browse-message browse-message-error event-results-message">
             <h2><Icon name="warning" /> Couldn’t load events</h2>

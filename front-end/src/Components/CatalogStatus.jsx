@@ -1,13 +1,29 @@
-export default function CatalogStatus({ catalog, label, onRetry = catalog.invalidate }) {
-  if (catalog.loading || catalog.invalidated) {
+export default function CatalogStatus({
+  catalog,
+  label,
+  onRetry = catalog.invalidate
+}) {
+  if (catalog.loading) {
     return <p role="status">Loading {label.toLowerCase()}…</p>;
   }
+
+  if (catalog.refreshing) {
+    return <p role="status">Refreshing {label.toLowerCase()}…</p>;
+  }
+
   if (!catalog.error) return null;
 
   return (
     <>
-      <p className="doin-field-error" role="alert">{label} could not be loaded. {catalog.error}</p>
-      <button type="button" className="doin-button doin-button--secondary" onClick={onRetry}>
+      <p className="doin-field-error" role="alert">
+        {label} could not be loaded. {catalog.error}
+      </p>
+
+      <button
+        type="button"
+        className="doin-button doin-button--secondary"
+        onClick={onRetry}
+      >
         Retry {label.toLowerCase()}
       </button>
     </>

@@ -146,23 +146,31 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
       </div>
 
       <section id="my-events-results" className="my-events-list" aria-label={hosting ? "Hosting events" : "Joined events"}>
-        {!error && waiting && <p role="status">Loading your events...</p>}
-        {error && (
-          <div>
-            <p role="alert" className="doin-field-error my-events-message">
-              {error}
-            </p>
-            <button
-              type="button"
-              className="doin-button doin-button--secondary"
-              disabled={refreshing}
-              onClick={onChange}
-            >
-              Retry
-            </button>
-          </div>
-        )}
-        {!waiting && (!error || displayedEvents.length > 0) && (
+{!error && waiting && (
+  <p role="status">Loading your events...</p>
+)}
+
+{!error && !waiting && refreshing && (
+  <p role="status">Refreshing your events...</p>
+)}
+
+{error && (
+  <div>
+    <p role="alert" className="doin-field-error my-events-message">
+      {error}
+    </p>
+    <button
+      type="button"
+      className="doin-button doin-button--secondary"
+      disabled={refreshing}
+      onClick={onChange}
+    >
+      Retry
+    </button>
+  </div>
+)}
+
+{!waiting && (!error || displayedEvents.length > 0) && (
           displayedEvents.length > 0
             ? [
               ["Upcoming events", upcomingEvents],
