@@ -59,21 +59,34 @@ async function verifyToast(page, text, type = "success") {
 
 async function register(page, account) {
   await page.goto(origin + "/register");
+
   for (const [id, value] of Object.entries({
-    fullName: account.name, email: account.email, password, confirmPassword: password,
+    fullName: account.name,
+    email: account.email,
+    password,
+    confirmPassword: password,
   })) {
     await page.locator("#" + id).fill(value);
   }
-  const result = await browserRequest(page, "POST", "/api/auth/register", 201, () => submit(page).click());
+
+  const result = await browserRequest(
+    page,
+    "POST",
+    "/api/auth/register",
+    201,
+    () => submit(page).click()
+  );
+
   await heading(page, "Your interests");
 
-await verifyToast(
-  page,
-  "Account created successfully."
-);
+  await verifyToast(
+    page,
+    "Account created successfully."
+  );
 
-return result.json();
+  return result.json();
 }
+
 
 async function fillSetup(page, username) {
   await heading(page, "Set up your profile");
@@ -571,11 +584,11 @@ await scenario(
         () => button(bob, "Log Out").click()
       );
 
-      await verifyToast(
-        bob,
-        "Could not confirm logout. Logout temporarily unavailable.",
-        "error"
-      );
+     await verifyToast(
+  bob,
+  "Could not confirm logout. Logout temporarily unavailable. Check whether the action completed before trying again.",
+  "error"
+);
 
       assert.equal(
         await bob.locator(".doin-toast--success").count(),

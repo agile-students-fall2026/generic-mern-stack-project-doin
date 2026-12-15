@@ -28,6 +28,7 @@ export default function EditProfile() {
   const showSuccess = useToast();
   const { pending, error, setError, submit } = useSubmission();
   const [loadError, setLoadError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [errors, setErrors] = useState({});
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
@@ -38,6 +39,7 @@ export default function EditProfile() {
   // the shared profile endpoint from #98.
   useEffect(() => {
     if (!userId) return;
+    setLoadError("");
     const controller = new AbortController();
     const { signal } = controller;
     getUserById(userId, signal)
@@ -53,10 +55,14 @@ export default function EditProfile() {
         setProfileLoaded(true);
       })
       .catch(() => {
-        if (!signal.aborted) setLoadError("Your profile could not be loaded. Please try again.");
+       if (!signal.aborted) {
+  setLoadError(
+    "Your profile could not be loaded. Please try again."
+  );
+}
       });
     return () => controller.abort();
-  }, [userId, setPhoto]);
+  }, [userId, setPhoto, loadAttempt]);
 
   const toggleInterest = (interest) => {
     setInterestsChanged(true);
@@ -131,6 +137,15 @@ export default function EditProfile() {
       <main className="edit-profile-page doin-page doin-page--app">
         <h1 className="doin-page-title">Edit Profile</h1>
         {message ? <p role="alert">{message}</p> : <p role="status">Loading your profile...</p>}
+        {userId && loadError && (
+        <button
+        type="button"
+        className="doin-button doin-button--secondary"
+        onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+  >
+    Retry profile
+  </button>
+)}
         <Link to="/profile" className="doin-button doin-button--secondary">Cancel</Link>
       </main>
     );

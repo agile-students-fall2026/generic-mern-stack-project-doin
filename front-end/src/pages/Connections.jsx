@@ -118,22 +118,38 @@ const requestProfiles = useApiData(
           Updating connections…
         </p>
       )}
+
       {!error && loading && <p role="status">Loading connections...</p>}
+
       {!error && !loading && data && (
-  <>
-    {requestProfiles.loading && (
-      <p role="status">Loading request profiles...</p>
-    )}
+        <>
+          {requestProfiles.loading && (
+            <p role="status">Loading request profiles...</p>
+          )}
 
-    {!requestProfiles.loading && requestProfiles.refreshing && (
-      <p role="status">Refreshing request profiles...</p>
-    )}
+          {!requestProfiles.loading && requestProfiles.refreshing && (
+            <p role="status">Refreshing request profiles...</p>
+          )}
 
-    {requestProfiles.error && (
-      <p className="doin-field-error connection-message" role="alert">
-        Request profiles could not be loaded. {requestProfiles.error}
-      </p>
-    )}
+          {requestProfiles.error && (
+            <div className="browse-message">
+              <p
+                className="doin-field-error connection-message"
+                role="alert"
+              >
+                Request profiles could not be loaded. {requestProfiles.error}
+              </p>
+
+              <button
+                type="button"
+                className="doin-button doin-button--secondary"
+                onClick={requestProfiles.invalidate}
+                disabled={requestProfiles.loading || requestProfiles.refreshing}
+              >
+                Retry request profiles
+              </button>
+            </div>
+          )}
 
           <section className="connections-section">
             <h2>Incoming requests</h2>

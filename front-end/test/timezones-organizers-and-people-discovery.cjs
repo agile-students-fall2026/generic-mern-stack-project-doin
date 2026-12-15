@@ -62,22 +62,9 @@ async function setUpPage(browser, errors, userId, timezoneId, zoneOverride) {
   console.log("PAGE ERROR:", error.stack);
 });
 
-page.on("console", (message) => {
-  if (message.type() === "error") {
-    console.log("CONSOLE ERROR:", message.text());
-  }
-});
 
-page.on("requestfailed", (request) => {
-  console.log("REQUEST FAILED:", request.url(),
-    request.failure()?.errorText);
-});
+  
 
-page.on("response", (response) => {
-  if (response.status() >= 400) {
-    console.log("HTTP ERROR:", response.status(), response.url());
-  }
-});
   await page.addInitScript(({ appOrigin, zoneOverride }) => {
     if (location.origin !== appOrigin) return;
     if (zoneOverride) {
@@ -483,13 +470,21 @@ await check("[Maurice] Recovers when a successful connection response is lost", 
 
   await send.waitFor();
 
-  const loseResponse = async (route) => {
-    const response = await route.fetch();
+  let attempts = 0;
 
-    assert.equal(response.status(), 201);
+const loseResponse = async (route) => {
+  if (route.request().method() !== "POST") {
+    return route.continue();
+  }
 
-    await route.abort("failed");
-  };
+  attempts++;
+
+  const response = await route.fetch();
+
+  assert.equal(response.status(), 201);
+
+  await route.abort("failed");
+};
 
   await owner.route(pattern, loseResponse);
 
@@ -512,6 +507,16 @@ await check("[Maurice] Recovers when a successful connection response is lost", 
 
     assert.equal(matching.length, 1);
     assert.equal(matching[0].status, "pending");
+    assert.equal(attempts, 1);
+
+await owner.getByRole("alert").filter({
+  hasText: "Check whether the action completed before trying again."
+}).waitFor();
+
+assert.equal(
+  await owner.locator(".doin-toast--success").count(),
+  0
+);
   } finally {
     await owner.unroute(pattern, loseResponse);
   }
@@ -1312,6 +1317,106 @@ await check("[Maurice] Connection empty states are distinct from failures", asyn
 
   await person(results(sam), "Taylor Brooks").waitFor();
 });
+
+await check("[Maurice] Public profile recovers from network failure", async () => {
+  const pattern = "**/api/users/user-taylor";
+
+  const failure = (route) => route.abort("failed");
+
+  await sam.route(pattern, failure);
+
+  try {
+    await sam.goto(origin + "/discover/user-taylor");
+
+    await sam.getByRole("alert").filter({
+      hasText: "Couldn't reach Doin."
+    }).waitFor();
+
+    await button(sam, "Retry profile").waitFor();
+  } finally {
+    await sam.unroute(pattern, failure);
+  }
+
+  await button(sam, "Retry profile").click();
+
+  await heading(sam, "Taylor Brooks").waitFor();
+
+  assert.equal(
+    await sam.getByRole("alert").count(),
+    0
+  );
+});
+
+await check("[Maurice] Edit Profile can retry its initial load", async () => {
+  const pattern = "**/api/users/user-sam";
+
+  const failure = (route) => route.abort("failed");
+
+  await sam.route(pattern, failure);
+
+  try {
+    await visit(sam, "/edit-profile", "Edit Profile");
+
+    await sam.getByRole("alert").filter({
+      hasText: "Your profile could not be loaded."
+    }).waitFor();
+
+    await button(sam, "Retry profile").waitFor();
+  } finally {
+    await sam.unroute(pattern, failure);
+  }
+
+  await button(sam, "Retry profile").click();
+
+  const name = sam.locator('input[name="name"]');
+
+  await name.waitFor();
+
+  assert.equal(await name.inputValue(), "Sam Rivera");
+
+  assert.equal(
+    await sam.getByRole("alert").count(),
+    0
+  );
+});
+
+await check("[Maurice] Failed connection suggestions can be retried", async () => {
+  const pattern = "**/api/users";
+
+  const failure = (route) => route.abort("failed");
+
+  await sam.route(pattern, failure);
+
+  try {
+    await visit(sam, "/connections", "Connections");
+
+    await sam.getByRole("alert").filter({
+      hasText: "Suggestions could not be loaded."
+    }).waitFor();
+
+    await button(sam, "Retry suggestions").waitFor();
+
+    assert.equal(
+      await sam.getByText("No suggestions right now.", {
+        exact: true
+      }).count(),
+      0
+    );
+  } finally {
+    await sam.unroute(pattern, failure);
+  }
+
+  await button(sam, "Retry suggestions").click();
+
+  await sam.locator(".connection-suggested").first().waitFor();
+
+  assert.equal(
+    await sam.getByRole("alert").count(),
+    0
+  );
+});
+
+
 
 
 

@@ -22,37 +22,82 @@ export function listenForSessionFailures(handler) {
   };
 }
 
+
 async function request(path, { notifySessionFailure = true, ...options } = {}) {
   const generation = authGeneration;
   const headers = new Headers(options.headers);
+
+  const method = (options.method ?? "GET").toUpperCase();
+  const isRead = method === "GET" || method === "HEAD";
+
+  const uncertainMessage =
+    "Check whether the action completed before trying again.";
+
   if (options.body !== undefined) {
     headers.set("Content-Type", "application/json");
   }
+
   let response;
+
   try {
-    response = await fetch(apiUrl + path, { ...options, headers, credentials: "same-origin" });
+    response = await fetch(apiUrl + path, {
+      ...options,
+      headers,
+      credentials: "same-origin"
+    });
   } catch (error) {
     if (options.signal?.aborted) throw error;
-    throw new Error("Couldn't reach Doin. Check your connection and try again.", {
-      cause: error,
-    });
+
+    throw new Error(
+      isRead
+        ? "Couldn't reach Doin. Check your connection and try again."
+        : `Couldn't confirm whether the request succeeded. ${uncertainMessage}`,
+      { cause: error }
+    );
   }
 
   if (response.status === 204) return null;
-  const data = await response.json().catch(() => null);
+
+  const data = await response.json().catch((error) => {
+    if (options.signal?.aborted) throw error;
+    return null;
+  });
+
   if (!response.ok || data === null) {
-    const error = new Error(
-      data?.error?.message ?? "Something went wrong. Please try again."
-    );
+    let message =
+      data?.error?.message ??
+      "Something went wrong. Please try again.";
+
+    if (!isRead && (response.status >= 500 || response.ok)) {
+      message = data?.error?.message ??
+        "Couldn't confirm whether the request succeeded.";
+
+      message += ` ${uncertainMessage}`;
+    }
+
+    const error = new Error(message);
+
     error.status = response.status;
     error.code = data?.error?.code;
-    if (notifySessionFailure && generation === authGeneration && !options.signal?.aborted && isSessionError(error)) {
+
+    if (
+      notifySessionFailure &&
+      generation === authGeneration &&
+      !options.signal?.aborted &&
+      isSessionError(error)
+    ) {
       sessionFailureHandler?.(error);
     }
+
     throw error;
   }
+
   return data;
 }
+
+
+
+
 
 //
 // AUTHENTICATION AND ONBOARDING API

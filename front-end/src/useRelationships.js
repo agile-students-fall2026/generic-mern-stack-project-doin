@@ -65,48 +65,50 @@ export default function useRelationships(userId, refreshKey, routeKey) {
 
   useEffect(() => () => activeRequest.current?.abort(), []);
 
-  async function change(action, send) {
-    if (!userId || !data || error || loading || busy || activeRequest.current) {
-      return false;
-    }
+  
+async function change(action, send) {
+  if (!userId || !data || error || loading || busy || activeRequest.current) {
+    return false;
+  }
 
-    const controller = new AbortController();
-    activeRequest.current = controller;
+  const controller = new AbortController();
+  activeRequest.current = controller;
 
-    const feedback = connectionFeedback[action.type];
+  const feedback = connectionFeedback[action.type];
 
-    setPendingAction(action);
-    setActionError(null);
+  setPendingAction(action);
+  setActionError(null);
 
-    try {
-      await send(controller.signal);
+  try {
+    await send(controller.signal);
 
-      if (controller.signal.aborted) return false;
+    if (controller.signal.aborted) return false;
+
+    invalidate();
+    showSuccess(feedback.success);
+
+    return true;
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      setActionError({
+        userId,
+        routeKey,
+        message: `${feedback.failure} ${error.message}`
+      });
 
       invalidate();
-      showSuccess(feedback.success);
+    }
 
-      return true;
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        setActionError({
-          userId,
-          routeKey,
-          message: `${feedback.failure} ${error.message}`
-        });
+    return false;
+  } finally {
+    activeRequest.current = null;
 
-        invalidate();
-      }
-
-      return false;
-    } finally {
-      activeRequest.current = null;
-
-      if (!controller.signal.aborted) {
-        setPendingAction(null);
-      }
+    if (!controller.signal.aborted) {
+      setPendingAction(null);
     }
   }
+}
+
 
 
 
