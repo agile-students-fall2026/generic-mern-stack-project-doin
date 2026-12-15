@@ -107,6 +107,8 @@ export default function useRelationships(userId, refreshKey, routeKey) {
       }
     }
   }
+}
+
 
   return {
     data,
