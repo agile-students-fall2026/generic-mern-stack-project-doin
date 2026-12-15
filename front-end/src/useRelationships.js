@@ -67,7 +67,6 @@ export default function useRelationships(userId, refreshKey, routeKey) {
 
   useEffect(() => () => activeRequest.current?.abort(), []);
 
-  
 async function change(action, send) {
   if (!userId || !data || error || loading || busy || activeRequest.current) {
     return false;
@@ -110,6 +109,7 @@ async function change(action, send) {
     }
   }
 }
+  
 
 
   return {
