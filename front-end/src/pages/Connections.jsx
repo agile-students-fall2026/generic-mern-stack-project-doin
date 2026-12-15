@@ -41,7 +41,7 @@ function loadRequestProfiles(key, signal) {
 }
 
 export default function Connections({ userId, relationships, refreshKey }) {
-  const { data, error, actionError, busy, pendingAction,pendingMessage, refreshing, send, respond, retry } = relationships;
+  const { data, error, actionError, busy, pendingAction, pendingMessage, refreshing, send, respond, retry } = relationships;
   const { connectedUsers = [], incomingRequests = [], outgoingRequests = [] } = data ?? {};
   const directory = useApiData(userId, loadDirectory, refreshKey);
   const availableUsers = directory.data ?? [];
@@ -100,8 +100,21 @@ export default function Connections({ userId, relationships, refreshKey }) {
   </div>
 )}
 
-{!error && !loading && checking && ( <p role="status">Checking connection status...</p>)}
-     {pendingMessage && ( <p className="connection-message" role="status">{pendingMessage} </p>)}
+      {!error && !loading && checking && (
+        <p role="status">Checking connection status...</p>
+      )}
+
+      {pendingMessage && (
+        <p className="connection-message" role="status">
+          {pendingMessage}
+        </p>
+      )}
+
+      {busy && !pendingMessage && !checking && (
+        <p className="doin-sr-only" role="status">
+          Updating connections…
+        </p>
+      )}
       {!error && loading && <p role="status">Loading connections...</p>}
       {!error && !loading && data && (
         <>
