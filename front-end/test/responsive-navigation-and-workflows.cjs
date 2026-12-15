@@ -307,8 +307,11 @@ async function main() {
           await button(page, "Back to Connections").click();
           await heading(page, "Connections").waitFor();
         }
-        const suggested = section(page, "Suggested People");
+       const suggested = section(page, "Suggested People");
         await link(suggested, "Discover more people").waitFor();
+
+        await suggested.locator(".connection-profile-link").nth(2).waitFor();
+
         const links = await suggested.locator(".connection-profile-link").allTextContents();
         assert.equal(links.length, 3);
         for (const user of [longName, "Priya Patel", "Jordan Lee", "Alex Morgan"]) {
