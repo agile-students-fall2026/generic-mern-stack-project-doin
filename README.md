@@ -236,6 +236,16 @@ The team members and their **Sprint 3 roles** are:
 | Alpartun Gunhan | [AlpartunG](https://github.com/AlpartunG) | Developer |
 | Alp Ozbay | [ozbayalp](https://github.com/ozbayalp) | Stakeholder |
 
+
+The team members and their **Sprint 4 roles** are:
+
+| Member | GitHub | Sprint 4 role |
+| --- | --- | --- |
+| Elize Azzi | [ea3682](https://github.com/ea3682) | Scrum Master |
+| Maurice Farfan | [MSF841](https://github.com/MSF841) | Developer |
+| Alpartun Gunhan | [AlpartunG](https://github.com/AlpartunG) | Stakeholder |
+| Alp Ozbay | [ozbayalp](https://github.com/ozbayalp) | Product Owner |
+
 ## Planned later features
 
 Potential future additions, outside the current MVP, include direct messaging and more advanced interest-based recommendations.
