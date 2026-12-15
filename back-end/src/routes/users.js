@@ -3,6 +3,7 @@ import { requireAuth } from "../middleware/requireAuth.js";
 import ConnectionRequest from "../models/ConnectionRequest.js";
 import Event from "../models/Event.js";
 import User from "../models/User.js";
+import { interestCatalog, matchInterestLabels } from "../shared/interestCatalog.js";
 import { serializePublicUser } from "../shared/serializers.js";
 import { parseInterestFilter, validateProfileFields } from "../shared/validation.js";
 
@@ -69,13 +70,9 @@ function escapeRegExp(value) {
 }
 
 // Discover people (#99), with search and interest filtering (#100).
-// Only complete profiles can be discovered, and a signed in user
-// never sees their own profile in the list. The search text matches
-// part of a name or username without worrying about capital letters,
-// and no match simply returns an empty list. The filters are built
-// as one MongoDB query through the User model (#172), with the same
-// meaning the in-memory filters had. The query parameters are
-// checked by the shared validators before the query is built (#174).
+// Discover lists other completed profiles. Search matches part of a
+// name, username, or interest label regardless of case. Query parameters
+// are validated before building the MongoDB filter (#172, #174).
 router.get("/", requireAuth, async (req, res) => {
   const { search, interest } = req.query;
   if (search !== undefined && typeof search !== "string") {
@@ -94,6 +91,8 @@ router.get("/", requireAuth, async (req, res) => {
       { name: { $regex: pattern, $options: "i" } },
       { username: { $regex: pattern, $options: "i" } },
     ];
+    const interests = matchInterestLabels(interestCatalog, text);
+    if (interests.length) filter.$or.push({ interests: { $in: interests } });
   }
   if (selected.length > 0) filter.interests = { $all: selected };
   

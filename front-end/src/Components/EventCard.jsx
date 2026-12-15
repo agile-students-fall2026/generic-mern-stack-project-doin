@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { Link } from "react-router";
+import { getInterestLabel } from "../../../back-end/src/shared/interestCatalog.js";
 import { formatEventDate, formatEventTimeRange } from "../eventFormat";
 import { useOrigin } from "../viewHistory";
 import EventArtwork from "./EventArtwork";
@@ -55,7 +56,7 @@ export default function EventCard({ event, className = "", from, joined, ended, 
               </span>
             )}
             {joined && <span className="event-card-joined">Joined</span>}
-            {event.category && <span className="event-card-category">{event.category}</span>}
+            {event.category && <span className="event-card-category">{getInterestLabel(event.category)}</span>}
           </div>
         </div>
       </Link>

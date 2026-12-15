@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { Link, useNavigate } from "react-router";
+import { getInterestLabel } from "../../../back-end/src/shared/interestCatalog.js";
 import Avatar from "../Components/Avatar";
 import Icon from "../Components/Icon";
 import CatalogStatus from "../Components/CatalogStatus";
@@ -235,7 +236,7 @@ export default function EditProfile() {
           <fieldset className="doin-form-group">
             <legend>Interests</legend>
             <CatalogStatus catalog={catalog} label="Interests" />
-            {!catalog.data && interests.length > 0 && <p>{interests.join(" • ")}</p>}
+            {!catalog.data && interests.length > 0 && <p>{interests.map(getInterestLabel).join(" • ")}</p>}
             <div className="edit-profile-interests">
               {catalog.data?.map((interest) => (
                 <button
@@ -249,7 +250,7 @@ export default function EditProfile() {
                   aria-pressed={interests.includes(interest)}
                   onClick={() => toggleInterest(interest)}
                 >
-                  {interest}
+                  {getInterestLabel(interest)}
                 </button>
               ))}
             </div>

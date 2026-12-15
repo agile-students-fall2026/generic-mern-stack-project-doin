@@ -84,6 +84,16 @@ describe("[Alp] MongoDB people discovery", function () {
     expect(capturedFilter.$or[1].username.$regex).to.equal("alex");
   });
 
+  it("matches part of a display label while preserving name search and selected interests", async function () {
+    const res = await request(app).get("/api/users").set("Cookie", auth.cookie("user-alex"))
+      .query({ search: "  & CONVERSATION  ", interest: ["Coffee", "Hiking"] });
+
+    expect(res.status).to.equal(200);
+    expect(capturedFilter.$or).to.deep.include({ interests: { $in: ["Coffee"] } });
+    expect(capturedFilter.$or).to.deep.include({ name: { $regex: "& CONVERSATION", $options: "i" } });
+    expect(capturedFilter.interests).to.deep.equal({ $all: ["Coffee", "Hiking"] });
+  });
+
   it("requires every selected interest to match", async function () {
     await request(app).get("/api/users").set("Cookie", auth.cookie("user-alex")).query({ interest: ["Coffee", "Hiking"] });
 

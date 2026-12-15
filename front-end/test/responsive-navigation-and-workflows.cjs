@@ -285,7 +285,7 @@ async function main() {
         await screenshot("people");
         await filters(page).click();
         await role(page, "checkbox", "Hiking").check();
-        await role(page, "checkbox", "Games").check();
+        await role(page, "checkbox", "Gaming").check();
         await userLink(page, longName).waitFor();
         await screenshot("people-filters");
         await userLink(page, longName).click();
@@ -294,7 +294,7 @@ async function main() {
         await button(page, "Back to People").click();
         await userLink(page, longName).waitFor();
         assert.equal(await role(page, "checkbox", "Hiking").isChecked(), true);
-        assert.equal(await role(page, "checkbox", "Games").isChecked(), true);
+        assert.equal(await role(page, "checkbox", "Gaming").isChecked(), true);
         const chips = role(page, "list", "Active filters");
         assert.equal(await chips.count(), 0);
         await filters(page).click();
@@ -302,7 +302,7 @@ async function main() {
         assert.equal(await button(chips, "Remove Hiking filter").count(), 0);
         await screenshot("people-collapsed-filters");
         assert(await filters(page).evaluate((element) => document.activeElement === element));
-        await button(chips, "Remove Games filter").click();
+        await button(chips, "Remove Gaming filter").click();
         assert.equal(await chips.count(), 0);
         await visit(page, "/connections", "Connections");
         for (const [label, user, screenshotName] of [
