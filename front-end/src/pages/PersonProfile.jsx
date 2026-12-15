@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useParams } from "react-router";
 import { getUserById } from "../api";
 import ConfirmationDialog from "../Components/ConfirmationDialog";
@@ -19,7 +19,49 @@ export default function PersonProfile({ currentUser, relationships, refreshKey, 
   const backLabel = eventOrigin ? "Event Details" : fromConnections ? "Connections" : "People";
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const fallbackFocus = useRef(null);
-  
+
+  const { data, loading, error, busy, actionError, pendingAction, pendingMessage, disconnect, send, respond, refreshing, retry } = relationships;
+
+  const connected = data?.connectedUsers.some((user) => user.id === personId);
+  const lastConfirmed = useRef(null);
+  const checkingStatus = loading || refreshing;
+  const outcomeUnknown = checkingStatus || Boolean(error);
+  const disconnectPending = pendingAction?.type === "disconnect";
+  const invalidateProfile = personData.invalidate;
+
+  useEffect(() => {
+    if (isOwnProfile || !data || outcomeUnknown || busy) return;
+
+    const previous = lastConfirmed.current;
+
+    lastConfirmed.current = {
+      personId,
+      userId: currentUser.id,
+      connected
+    };
+
+    if (
+      previous?.personId === personId &&
+      previous.userId === currentUser.id &&
+      previous.connected !== connected
+    ) {
+      invalidateProfile();
+    }
+
+    if (confirmDisconnect && !connected) {
+      setConfirmDisconnect(false);
+    }
+  }, [
+    isOwnProfile,
+    data,
+    outcomeUnknown,
+    busy,
+    connected,
+    personId,
+    currentUser.id,
+    confirmDisconnect,
+    invalidateProfile
+  ]);
 
   if (isOwnProfile) return <Navigate to="/profile" replace />;
 
@@ -49,68 +91,98 @@ export default function PersonProfile({ currentUser, relationships, refreshKey, 
   }
 
   const person = normalizePerson(personData.data, currentUser.interests);
-  const { data, loading, error, busy, actionError, pendingAction,pendingMessage, disconnect, send, respond, refreshing , retry } = relationships;
-  const connected = data?.connectedUsers.some((user) => user.id === personId);
   const incoming = data?.incomingRequests.find((request) => request.senderId === personId);
   const outgoing = data?.outgoingRequests.find((request) => request.recipientId === personId);
 
   return (
-    <PersonDetails person={person} onBack={onBack} backLabel={backLabel} backAriaLabel={`Back to ${backLabel}`} headingRef={fallbackFocus}>
-      {personData.refreshing && (<p role="status">Refreshing profile...</p>)}
-      {!confirmDisconnect && actionError && <p role="alert">{actionError}</p>}
-      {!confirmDisconnect && pendingMessage && (<p role="status">{pendingMessage}</p>)}
-      {(loading || refreshing) && !error && (
-  <p role="status">Checking connection status...</p>
-)}
-
-{error && (
-  <>
-    <p role="alert">{error}</p>
-
-    <button
-      type="button"
-      className="doin-button doin-button--secondary"
-      onClick={retry}
-      disabled={busy}
+    <PersonDetails
+      person={person}
+      onBack={onBack}
+      backLabel={backLabel}
+      backAriaLabel={`Back to ${backLabel}`}
+      headingRef={fallbackFocus}
     >
-      Retry connections
-    </button>
-  </>
-)}
+      {personData.refreshing && (
+        <p role="status">Refreshing profile...</p>
+      )}
+
+      {!confirmDisconnect && pendingMessage && (
+        <p role="status">{pendingMessage}</p>
+      )}
+
+      {!confirmDisconnect && checkingStatus && !error && (
+        <p role="status">Checking connection status...</p>
+      )}
+
+      {!confirmDisconnect && actionError && (
+        <p role="alert">{actionError}</p>
+      )}
+
+      {!confirmDisconnect && error && (
+        <>
+          <p role="alert">{error}</p>
+
+          <button
+            type="button"
+            className="doin-button doin-button--secondary"
+            onClick={retry}
+            disabled={busy}
+          >
+            Retry connections
+          </button>
+        </>
+      )}
+
       {connected && (
         <div className="user-profile-secondary-actions">
-          <p className="profile-connection-status"><Icon name="check" /> Connected</p>
-          <button type="button" className="doin-button doin-button--danger-outline" disabled={busy}
+          <p className="profile-connection-status">
+            <Icon name="check" /> Connected
+          </p>
+
+          <button
+            type="button"
+            className="doin-button doin-button--danger-outline"
+            disabled={busy}
             onClick={(event) => {
               event.currentTarget.focus({ preventScroll: true });
               setConfirmDisconnect(true);
-            }}>
+            }}
+          >
             Disconnect
           </button>
         </div>
       )}
+
       <ConfirmationDialog
         action={confirmDisconnect ? {
           title: "Disconnect from this person?",
           description: `Remove your connection with ${person.name}? You can send another request later.`,
           confirmLabel: "Disconnect",
           dismissLabel: "Keep connection",
-          pendingLabel: "Disconnecting…",
+          pendingLabel: disconnectPending
+            ? "Disconnecting…"
+            : "Checking status...",
           destructive: true,
         } : null}
-        pending={pendingAction?.type === "disconnect"}
+        pending={disconnectPending || checkingStatus}
         disabled={!connected || busy}
-        error={actionError || (!connected ? "This connection no longer exists." : "")}
+        outcomeUnknown={outcomeUnknown}
+        onRetry={retry}
+        error={
+          error || actionError ||
+          (!connected && !outcomeUnknown
+            ? "This connection no longer exists."
+            : "")
+        }
         onConfirm={async () => {
           if (await disconnect(personId)) {
             setConfirmDisconnect(false);
-            personData.invalidate();
-            
           }
         }}
         onDismiss={() => setConfirmDisconnect(false)}
         fallbackFocusRef={fallbackFocus}
       />
+
       {incoming && !connected && (
         <div className="user-profile-secondary-actions">
           <button
@@ -121,24 +193,26 @@ export default function PersonProfile({ currentUser, relationships, refreshKey, 
               pendingAction?.id === incoming.id &&
               pendingAction?.type === "accepted"
             }
-            onClick={async () => { if (await respond(incoming.id, "accepted")) personData.invalidate(); }}
+            onClick={() => respond(incoming.id, "accepted")}
           >
             Accept
           </button>
+
           <button
             type="button"
             className="doin-button doin-button--secondary"
             disabled={busy}
             aria-busy={
-            pendingAction?.id === incoming.id &&
-            pendingAction?.type === "declined"
-          }
+              pendingAction?.id === incoming.id &&
+              pendingAction?.type === "declined"
+            }
             onClick={() => respond(incoming.id, "declined")}
           >
             Decline
           </button>
         </div>
       )}
+
       {data && !connected && !incoming && (
         <button
           type="button"

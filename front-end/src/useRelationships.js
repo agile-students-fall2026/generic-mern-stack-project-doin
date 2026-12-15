@@ -9,8 +9,6 @@ import {
 import useApiData from "./useApiData";
 import useToast from "./useToast";
 
-
-
 const connectionFeedback = {
   send: {
     pending: "Sending connection request…",
@@ -39,7 +37,6 @@ const connectionFeedback = {
   }
 };
 
-
 async function loadRelationships(userId, signal) {
   const [connectedUsers, requests] = await Promise.all([
     getConnections(userId, signal),
@@ -59,6 +56,7 @@ export default function useRelationships(userId, refreshKey, routeKey) {
     loadRelationships,
     refreshKey,
   );
+
   const [pendingAction, setPendingAction] = useState(null);
   const [actionError, setActionError] = useState(null);
   const activeRequest = useRef(null);
@@ -121,14 +119,22 @@ async function change(action, send) {
     busy,
     pendingAction,
     pendingMessage: pendingAction
-    ? connectionFeedback[pendingAction.type].pending
-    : "",
+      ? connectionFeedback[pendingAction.type].pending
+      : "",
     actionError: actionError && actionError.userId === userId && actionError.routeKey === routeKey
       ? actionError.message
       : "",
-    disconnect: (personId) => change({ id: personId, type: "disconnect" }, (signal) => disconnectUser(userId, personId, signal)),
-    send: (personId) => change({ id: personId, type: "send" }, (signal) => sendConnectionRequest(personId, signal)),
-    respond: (requestId, status) => change({ id: requestId, type: status }, (signal) =>
-      updateConnectionRequest(requestId, status, signal)),
+    disconnect: (personId) => change(
+      { id: personId, type: "disconnect" },
+      (signal) => disconnectUser(userId, personId, signal)
+    ),
+    send: (personId) => change(
+      { id: personId, type: "send" },
+      (signal) => sendConnectionRequest(personId, signal)
+    ),
+    respond: (requestId, status) => change(
+      { id: requestId, type: status },
+      (signal) => updateConnectionRequest(requestId, status, signal)
+    ),
   };
 }
