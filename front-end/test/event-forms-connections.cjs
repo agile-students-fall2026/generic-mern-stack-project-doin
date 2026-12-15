@@ -579,8 +579,8 @@ async function main() {
         fullName: "Jamie Perez", email: "jamie@example.test", password, confirmPassword: password,
       })) await page.locator("#" + id).fill(value);
       await page.locator("form button[type=submit]").click();
-      await heading(page, "Your interests").waitFor();
-      await button(page, "Art").click();
+      await heading(page, "What do you enjoy doing with others?").waitFor();
+      await button(page, "Art & Creativity").click();
       await record("select-interests");
       await button(page, "Next").click();
       await heading(page, "Set up your profile").waitFor();

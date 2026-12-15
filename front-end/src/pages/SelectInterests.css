@@ -32,22 +32,21 @@
   font-size: 26px;
   font-weight: bold;
   margin: 0;
-}
-
-.interests-description {
-  font-size: 16px;
-  margin: 24px 0 28px;
+  text-wrap: balance;
 }
 
 /* Interest buttons */
 .interests-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 12px;
+  margin-block-start: 24px;
 }
 
 .interest-option {
   min-height: 52px;
+  padding-inline: var(--doin-space-sm);
+  justify-content: flex-start;
   text-align: left;
   border-color: var(--doin-control-border);
 }

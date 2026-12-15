@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { Link } from "react-router";
+import { getInterestLabel } from "../../back-end/src/shared/interestCatalog.js";
 import "./DiscoverPeople.css";
 import { getPeople } from "./api";
 import useApiData from "./useApiData";
@@ -49,13 +50,14 @@ export default function DiscoverPeople({ refreshKey, userId, relationships,curre
       <h1 className="doin-page-title">Discover People</h1>
       <div className="doin-search">
         <Icon name="search" />
-        <label className="doin-sr-only" htmlFor="search_input">Search by name or username</label>
+        <label className="doin-sr-only" htmlFor="search_input">Search by name, username, or interest</label>
         <input id="search_input" className="doin-input" type="search" ref={searchInput}
-          placeholder="Search by name or username" value={search}
+          placeholder="Search people or interests" value={search}
           onChange={(event) => update({ search: event.target.value })} />
       </div>
       <BrowseFilters label="Interest filters" open={open} onToggle={(open) => update({ open })}
-        active={selected.map((value) => [value, value])} summaryRef={summary} onRemove={(interest) => {
+        active={selected.map((value) => [value, getInterestLabel(value)])} summaryRef={summary}
+        removeLabel={(_, label) => `Remove ${label} filter`} onRemove={(interest) => {
           choose(interest, false);
           summary.current?.focus();
         }} onClear={() => {
@@ -69,7 +71,7 @@ export default function DiscoverPeople({ refreshKey, userId, relationships,curre
               {catalog.data.map((interest) => (
                 <FilterChoice key={interest} type="checkbox" name="interest" value={interest}
                   checked={selected.includes(interest)} onChange={(event) => choose(interest, event.target.checked)}>
-                  {interest}
+                  {getInterestLabel(interest)}
                 </FilterChoice>
               ))}
             </div>
@@ -106,7 +108,7 @@ export default function DiscoverPeople({ refreshKey, userId, relationships,curre
       {hasQuery ? (
         <>
           <p>
-            Try a different name or reset your search and interest filters.
+            Try another search or reset your interest filters.
           </p>
 
           <button

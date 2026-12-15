@@ -49,6 +49,8 @@ jobs:
             echo '::error::No frontend tests passed.'
             exit 1
           fi
+      - name: Build application container image
+        run: docker build --tag doin:ci-check .
 
   backend:
     name: Backend unit tests

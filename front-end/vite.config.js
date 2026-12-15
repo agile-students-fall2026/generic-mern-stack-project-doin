@@ -11,6 +11,7 @@ export default defineConfig({
       allow: [
         fileURLToPath(new URL(".", import.meta.url)),
         fileURLToPath(new URL("../back-end/src/shared/eventTiming.js", import.meta.url)),
+        fileURLToPath(new URL("../back-end/src/shared/interestCatalog.js", import.meta.url)),
       ],
     },
     proxy: {

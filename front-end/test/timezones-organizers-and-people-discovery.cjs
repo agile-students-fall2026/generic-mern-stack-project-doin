@@ -329,7 +329,7 @@ await check("[Maurice] Shared interests display accurately on mobile", async () 
 
   assert.equal(
     await priya.locator(".other-interests").innerText(),
-    "Study · Food"
+    "Study Groups · Food & Dining"
   );
 
   // Verify card readability at different mobile widths.
@@ -356,7 +356,7 @@ await check("[Maurice] Shared interests display accurately on mobile", async () 
     assert.equal(await owner.getByText("1 shared interest", { exact: true }).count(), 1);
     assert.equal(await owner.locator(".user-profile-interest").count(), 3);
     assert.deepEqual(await owner.getByRole("list", { name: "Interests" })
-      .getByRole("listitem").allTextContents(), ["Hiking Shared interest", "Music", "Games"]);
+      .getByRole("listitem").allTextContents(), ["Hiking Shared interest", "Music & Concerts", "Gaming"]);
     await capture(owner, "public-profile-interests");
   } finally {
     await owner.setViewportSize({ width: 393, height: 852 });
@@ -376,9 +376,15 @@ await check("[Maurice] Shared interests display accurately on mobile", async () 
       await owner.setViewportSize({ width: 393, height: 852 });
       await search(owner, "Jordan Lee");
       await search(owner, "jordanlee");
+      const matchingInterests = await action(owner, "GET", "/users", 200,
+        () => owner.getByRole("searchbox").fill("music & concerts"));
+      assert((await matchingInterests.json()).some((record) => record.id === "user-taylor"
+        && record.interests.includes("Music")));
+      await person(results(owner), "Taylor Brooks").waitFor();
+      assert.equal(await person(results(owner), "Priya Patel").count(), 0);
       await owner.getByRole("searchbox").fill("");
       await owner.locator(".browse-filters summary").click();
-      await role(owner, "checkbox", "Music").check();
+      await role(owner, "checkbox", "Music & Concerts").check();
       await person(results(owner), "Taylor Brooks").waitFor();
       assert.equal(await person(results(owner), "Jordan Lee").count(), 0);
       await capture(owner, "discover-music-filter");
@@ -386,7 +392,7 @@ await check("[Maurice] Shared interests display accurately on mobile", async () 
       await button(owner, "Accept").waitFor();
       await button(owner, "Back to People").click();
       await person(results(owner), "Taylor Brooks").waitFor();
-      assert.equal(await role(owner, "checkbox", "Music").isChecked(), true);
+      assert.equal(await role(owner, "checkbox", "Music & Concerts").isChecked(), true);
       await button(owner, "Clear filters").click();
       await person(results(owner), "Priya Patel").click();
       await button(owner, "Cancel request").waitFor();
@@ -825,10 +831,13 @@ await check("[Maurice] Discovery ranking and cards handle empty interests", asyn
   // Taylor shares four interests, with three named in the preview.
   assert.deepEqual(
     await taylor.locator(".shared-interest").allTextContents(),
-    ["Hiking", "Music", "Games"]
+    ["Hiking", "Music & Concerts", "Gaming"]
   );
   assert.equal(await taylor.locator(".shared-interest-label").innerText(), "4 shared interests");
   assert.equal(await taylor.locator(".interest-overflow [aria-hidden]").innerText(), "+1");
+  const lastLabel = await taylor.locator(".shared-interest").last().boundingBox();
+  const overflow = await taylor.locator(".interest-overflow").boundingBox();
+  assert.equal(overflow.y, lastLabel.y);
   await api(peer.request, "PATCH", "/users/user-taylor",
     200, "user-taylor", { interests: ["Hiking", "Music", "Games"] });
 
@@ -1209,7 +1218,7 @@ await check("[Maurice] People empty states provide useful next actions", async (
 
   // Apply an interest filter.
   await sam.locator(".browse-filters summary").click();
-  await role(sam, "checkbox", "Music").check();
+  await role(sam, "checkbox", "Music & Concerts").check();
 
   const search = sam.getByRole("searchbox");
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
+import { getInterestLabel } from "../../../back-end/src/shared/interestCatalog.js";
 import { saveInterests } from "../api";
 import CatalogStatus from "../Components/CatalogStatus";
 import { useInterestCatalog } from "../useCatalog";
@@ -42,10 +43,8 @@ export default function SelectInterests({ user, onUserChange }) {
     <main className="interests-page">
       <div className="interests-container">
         <header className="interests-header">
-          <h1>Your interests</h1>
+          <h1>What do you enjoy doing with others?</h1>
         </header>
-
-        <p className="interests-description">Select activities you enjoy</p>
 
         <CatalogStatus catalog={catalog} label="Interests" />
 
@@ -64,8 +63,8 @@ export default function SelectInterests({ user, onUserChange }) {
               onClick={() => toggleInterest(interest)}
               disabled={pending}
             >
-              {selectedInterests.includes(interest) ? "✓ " : ""}
-              {interest}
+              {selectedInterests.includes(interest) && <span aria-hidden="true">✓</span>}
+              <span>{getInterestLabel(interest)}</span>
             </button>
           ))}
         </div>

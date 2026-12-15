@@ -66,6 +66,13 @@
   gap: 4px;
 }
 
+.discover .shared-interest-preview {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  max-inline-size: 100%;
+}
+
 .discover :is(.shared-interest, .interest-overflow) {
   padding: 2px 7px;
   border-radius: 12px;
@@ -87,6 +94,11 @@
   margin-top: 2px;
   color: var(--doin-muted);
   overflow-wrap: anywhere;
+}
+
+.discover .other-interest {
+  display: inline-block;
+  max-inline-size: 100%;
 }
 
 .discover .no-shared-interests {

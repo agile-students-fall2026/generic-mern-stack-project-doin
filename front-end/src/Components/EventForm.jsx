@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { getInterestLabel } from "../../../back-end/src/shared/interestCatalog.js";
 import { getTimeZones } from "../api";
 import { formatEventTime } from "../eventFormat";
 import { parseEventTime } from "../eventFormValues";
@@ -169,7 +170,7 @@ export default function EventForm({ event, onSave, onSuccess, onCancel, backLabe
             <div className="create-event-field">
               <label className="doin-label" htmlFor="event-category">Category</label>
               {catalog.data && (
-                <PickerSelect id="event-category" name="category" options={categories}
+                <PickerSelect id="event-category" name="category" options={categories} getOptionLabel={getInterestLabel}
                   placeholder="Select a category" defaultValue={event?.category ?? ""}
                   {...fieldAttributes("category")} required />
               )}
