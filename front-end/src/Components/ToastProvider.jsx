@@ -6,7 +6,6 @@ import {
   useRef,
   useState
 } from "react";
-import { useLocation } from "react-router";
 import { ToastContext } from "../useToast";
 import "../styles/feedback.css";
 
@@ -50,6 +49,9 @@ function ToastCard({ notice, onDismiss, onClose }) {
       className={`doin-toast-card doin-toast--${notice.type}`}
       data-toast-id={notice.id}
       onPointerEnter={() => setInteracting(true)}
+      onPointerMove={(event) => {
+        if (event.pointerType !== "touch") setInteracting(true);
+      }}
       onPointerLeave={() => setInteracting(false)}
       onPointerCancel={() => setInteracting(false)}
       onFocus={() => setFocused(true)}
@@ -91,7 +93,6 @@ function ToastCard({ notice, onDismiss, onClose }) {
 function ToastStack({ notices, onDismiss }) {
   const toastRef = useRef(null);
   const previousFocus = useRef(null);
-  const { key: routeKey } = useLocation();
 
   useLayoutEffect(() => {
     const toast = toastRef.current;
@@ -100,109 +101,6 @@ function ToastStack({ notices, onDismiss }) {
       toast.showPopover();
     }
   }, []);
-
-  useLayoutEffect(() => {
-    const toast = toastRef.current;
-
-    function placeToast() {
-      toast.style.removeProperty("top");
-
-      const navTop =
-        document.querySelector(".navbar")
-          ?.getBoundingClientRect().top ?? window.innerHeight;
-
-      const visibleBottom =
-        (window.visualViewport?.height ?? window.innerHeight) +
-        (window.visualViewport?.offsetTop ?? 0);
-
-      const limit = Math.min(navTop, visibleBottom) - 8;
-
-      toast.style.maxHeight = `${Math.max(
-        0,
-        limit - toast.getBoundingClientRect().top
-      )}px`;
-
-      const box = toast.getBoundingClientRect();
-
-      const controls = Array.from(
-        document.querySelectorAll(
-          ".app-layout :is(a[href], button, input, select, textarea, summary), #root > main :is(a[href], button, input, select, textarea, summary)"
-        ),
-        (element) => element.getBoundingClientRect()
-      ).filter((control) =>
-        control.width &&
-        control.height &&
-        control.bottom > box.top &&
-        control.top < limit &&
-        control.right > box.left &&
-        control.left < box.right
-      ).sort((a, b) => a.top - b.top);
-
-      let top = box.top;
-
-      for (const control of controls) {
-        if (top + box.height + 4 <= control.top) break;
-
-        if (top < control.bottom + 4) {
-          top = control.bottom + 4;
-        }
-      }
-
-      const fits = top + box.height <= limit;
-
-      toast.toggleAttribute("data-overlap", !fits);
-
-      if (fits) toast.style.top = `${top}px`;
-    }
-
-    placeToast();
-
-    const observer = new ResizeObserver(placeToast);
-    observer.observe(toast);
-
-    const content = document.querySelector(".page-content");
-    const mutations = new MutationObserver(placeToast);
-
-    if (content) {
-      observer.observe(content);
-
-      mutations.observe(content, {
-        childList: true,
-        subtree: true,
-        characterData: true
-      });
-    }
-
-    window.addEventListener("scroll", placeToast, {
-      passive: true
-    });
-
-    window.addEventListener("resize", placeToast);
-
-    window.visualViewport?.addEventListener(
-      "resize", placeToast
-    );
-
-    window.visualViewport?.addEventListener(
-      "scroll", placeToast
-    );
-
-    return () => {
-      observer.disconnect();
-      mutations.disconnect();
-
-      window.removeEventListener("scroll", placeToast);
-      window.removeEventListener("resize", placeToast);
-
-      window.visualViewport?.removeEventListener(
-        "resize", placeToast
-      );
-
-      window.visualViewport?.removeEventListener(
-        "scroll", placeToast
-      );
-    };
-  }, [routeKey]);
 
   function closeNotice(id) {
     const stack = toastRef.current;

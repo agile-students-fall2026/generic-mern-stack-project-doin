@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import EventForm from "../Components/EventForm";
 import { getEvent, updateEvent } from "../api";
+import { hasEventEnded } from "../eventFormat";
 import useApiData from "../useApiData";
+import useEventNow from "../useEventNow";
 import useToast from "../useToast";
 import { useReturnTo } from "../viewHistory";
 
@@ -13,6 +15,7 @@ export default function EditEvent({ userId }) {
   const showSuccess = useToast();
   const { data: event, loading, error, invalidate, invalidated } = useApiData(eventId, getEvent);
   const [blocked, setBlocked] = useState(false);
+  const now = useEventNow();
   const detailsPath = `/events/${encodeURIComponent(eventId)}${search}`;
   const backToDetails = useReturnTo(detailsPath);
   const editOrigin = state?.origin === "/my-events?tab=hosting" ? state.origin : undefined;
@@ -26,7 +29,8 @@ export default function EditEvent({ userId }) {
 
   const permissionError = event && (
     event.organizerId !== userId ? "Only the event organizer can edit this event."
-      : event.status !== "active" ? "Canceled events cannot be edited." : ""
+      : event.status !== "active" ? "Canceled events cannot be edited."
+      : hasEventEnded(event, now) ? "Event ended. It can no longer be edited." : ""
   );
 
   if (error || permissionError) {
@@ -51,7 +55,8 @@ export default function EditEvent({ userId }) {
     try {
       return await updateEvent(eventId, fields, signal);
     } catch (error) {
-      if (!signal.aborted && ([403, 404].includes(error.status) || error.code === "EVENT_UNAVAILABLE")) setBlocked(true);
+      if (!signal.aborted && ([403, 404].includes(error.status) ||
+        ["EVENT_UNAVAILABLE", "EVENT_ENDED"].includes(error.code))) setBlocked(true);
       throw error;
     }
   }

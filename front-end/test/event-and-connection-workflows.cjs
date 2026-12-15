@@ -151,9 +151,20 @@ async function main() {
         return notification.bottom <= navbar.top && (notification.top >= back.bottom || notification.bottom <= back.top);
       });
       assert(placement, "Toast should clear the navbar and Back control");
+      assert.deepEqual(during, before);
+      const startBox = await toast(guest.page).boundingBox();
+      await guest.page.getByRole("link", { name: "Events", exact: true }).click();
+      await heading(guest.page, "Discover Events").waitFor();
+      await text(toast(guest.page), "RSVP confirmed.").waitFor();
+      assert.deepEqual(await toast(guest.page).boundingBox(), startBox);
+      await guest.page.getByRole("link", { name: "My Events", exact: true }).click();
+      await heading(guest.page, "My Events").waitFor();
+      await text(toast(guest.page), "RSVP confirmed.").waitFor();
+      assert.deepEqual(await toast(guest.page).boundingBox(), startBox);
+      await guest.page.getByRole("link", { name: title, exact: true }).click();
+      await heading(guest.page, title).waitFor();
       await dismissToast(guest.page, "RSVP confirmed.");
       const after = await positions();
-      assert.deepEqual(during, before);
       assert.deepEqual(after, before);
       layouts.push({ before, during, after });
       await api(host.context, "POST", eventRoute + "/rsvp", 403, host.id);
@@ -246,6 +257,36 @@ async function main() {
       await action(host.page, "POST", "/connections/requests", 201, () => button(host.page, "Send connection request").click());
     });
 
+    await check("A cancellation attempted in Details stays locked in Hosting until a GET confirms it is active", async () => {
+      await visit(host.page, `${eventRoute}?from=hosting`, title);
+      const apiRoute = "**/api" + eventRoute;
+      let writes = 0;
+      const fail = async (route) => {
+        if (route.request().method() === "DELETE") writes++;
+        await route.abort();
+      };
+      await host.page.route(apiRoute, fail);
+      const dialog = host.page.getByRole("dialog", { name: "Cancel this event?" });
+      await button(host.page, "Cancel Event").click();
+      await button(dialog, "Cancel Event").click();
+      await button(dialog, "Retry status check").waitFor();
+      await host.page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await button(host.page, "Back to Hosting").click();
+      await button(host.page, "Cancel Event: " + title).click();
+      await button(dialog, "Retry status check").waitFor();
+      assert.equal(await button(dialog, "Cancel Event").isDisabled(), true);
+
+      await host.page.unroute(apiRoute, fail);
+      const confirmed = await action(host.page, "GET", eventRoute, 200,
+        () => button(dialog, "Retry status check").click());
+      assert.equal(confirmed.status, "active");
+      await dialog.getByRole("alert").getByText("The event was not canceled.").waitFor();
+      assert.equal(await button(dialog, "Cancel Event").isEnabled(), true);
+      assert.equal(writes, 1);
+      await button(dialog, "Keep event").click();
+    });
+
     await check("Hosting card cancellation updates the second session and retains the canceled detail", async () => {
       await visit(guest.page, eventRoute, title);
       await visit(host.page, "/my-events?tab=hosting", "My Events");
@@ -312,6 +353,15 @@ async function main() {
         await cancelButton.evaluate((element) => element === document.activeElement),
         true
       );
+
+      // Keep a stale card visible across client-side navigation.
+      const hostingList = "**/api/users/" + host.id + "/events";
+      await host.page.route(hostingList, (route) => route.abort());
+      await host.page.locator('a[href="/discover"]').first().click();
+      await heading(host.page, "Discover People").waitFor();
+      await host.page.goBack();
+      await text(host.page, "Couldn't reach Doin. Check your connection and try again.").waitFor();
+      await host.page.unroute(hostingList);
 
       // Recover the confirmed cancellation.
       await cancelButton.click();

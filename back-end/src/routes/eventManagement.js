@@ -2,6 +2,8 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/requireAuth.js";
 import Event from "../models/Event.js";
+import { beforeEventEnd, eventEndedError } from "../shared/eventCompletion.js";
+import { hasEventEnded } from "../shared/eventTiming.js";
 import { guestIds } from "../shared/eventFields.js";
 
 import {
@@ -27,6 +29,10 @@ function authenticationRequired(_req, res) {
         "AUTH_REQUIRED",
         "Authentication is required."
     );
+}
+
+function sendEventEnded(res) {
+    return sendEventError(res, eventEndedError.status, eventEndedError.code, eventEndedError.message);
 }
 
 async function findAuthorizedEvent(req, res) {
@@ -90,6 +96,7 @@ export async function updateEvent(req, res, next) {
                 "Cancelled events cannot be edited."
             );
         }
+        if (hasEventEnded(event)) return sendEventEnded(res);
 
         const result = validateEventUpdate(req.body, event);
 
@@ -140,11 +147,8 @@ export async function updateEvent(req, res, next) {
             status: "active",
             title: existing.title,
             description: existing.description,
-            date: existing.date,
             startTime: existing.startTime,
-            endTime: existing.endTime,
-            // Compare the stored spelling before the timezone setter can canonicalize it.
-            $expr: { $eq: ["$timezone", { $literal: existing.timezone }] },
+            ...beforeEventEnd(existing),
             location: existing.location,
             category: existing.category,
             imageUrl: existing.imageUrl,
@@ -159,6 +163,7 @@ export async function updateEvent(req, res, next) {
         );
 
         if (!updatedEvent) {
+            if (hasEventEnded(event)) return sendEventEnded(res);
             return sendEventError(
                 res,
                 409,
@@ -190,12 +195,14 @@ export async function cancelEvent(req, res, next) {
                 "This event is already cancelled."
             );
         }
+        if (hasEventEnded(event)) return sendEventEnded(res);
 
         const cancelledEvent = await Event.findOneAndUpdate(
             {
                 _id: event._id,
                 organizerId: req.currentUser.id,
                 status: "active",
+                ...beforeEventEnd(event),
             },
             {
                 $set: {
@@ -206,6 +213,7 @@ export async function cancelEvent(req, res, next) {
         );
 
         if (!cancelledEvent) {
+            if (hasEventEnded(event)) return sendEventEnded(res);
             return sendEventError(
                 res,
                 409,

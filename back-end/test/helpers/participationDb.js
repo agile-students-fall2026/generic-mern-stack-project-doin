@@ -48,7 +48,7 @@ export function mockParticipationDatabase(app) {
       _id: "event-test",
       title: "Test Event",
       description: "Event for participation tests",
-      date: "2026-12-10",
+      date: "2054-12-10",
       startTime: "15:00",
       endTime: "17:00",
       timezone: "America/New_York",
@@ -77,9 +77,17 @@ export function mockParticipationDatabase(app) {
           );
         }
 
+        if (field === "$and") {
+          return value.every((condition) => matches(record, condition));
+        }
+
         if (field === "$expr") {
+          if (value.$eq?.[0]?.$ifNull?.[0] === "$timezone") {
+            return (record.timezone ?? value.$eq[0].$ifNull[1]) === value.$eq[1].$literal;
+          }
           if (value.$lt) {
             const [left, right] = value.$lt;
+            if (left === "$$NOW") return Date.now() < right;
             const filter = left.$size?.$filter;
 
             if (

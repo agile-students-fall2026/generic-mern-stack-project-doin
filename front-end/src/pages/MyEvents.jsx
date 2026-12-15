@@ -1,39 +1,35 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { getEvent } from "../api";
 import ConfirmationDialog from "../Components/ConfirmationDialog";
 import EventCard from "../Components/EventCard";
 import EventsTabs from "../Components/EventsTabs";
 import Icon from "../Components/Icon";
 import { cancelEventAction } from "../eventActions";
-import { eventTimestamp } from "../eventFormat";
+import { eventTimestamp, hasEventEnded } from "../eventFormat";
 import "../styles/MyEvents.css";
 import useSubmission from "../useSubmission";
+import useEventNow from "../useEventNow";
 import useToast from "../useToast";
 import { useOrigin } from "../viewHistory";
 
 
-export default function MyEvents({ events, currentUser, loading, refreshing, error, onChange }) {
+export default function MyEvents({ events, currentUser, loading, refreshing, error, onChange, eventCancellations }) {
   const origin = useOrigin();
   const [params, setParams] = useSearchParams();
   const activeTab = params.get("tab") === "hosting" ? "hosting" : "joined";
   const [cancelTarget, setCancelTarget] = useState(null);
-  const [unknownIds, setUnknownIds] = useState([]);
-  const outcomeUnknown = unknownIds.includes(cancelTarget?.id);
-  const [cancelledIds, setCancelledIds] = useState([]);
+  const status = eventCancellations.statusById.get(cancelTarget?.id);
+  const outcomeUnknown = status === "unknown";
   const headingRef = useRef(null);
   const showSuccess = useToast();
   const cancellation = useSubmission();
   const action = cancelTarget ? cancelEventAction(cancelTarget.title) : null;
-  const stillHosting = events?.some((event) => event.id === cancelTarget?.id);
+  const hostedEvent = events?.find((event) => event.id === cancelTarget?.id);
+  const now = useEventNow();
+  const ended = hostedEvent && hasEventEnded(hostedEvent, now);
 
   function finishCancellation(event) {
-    setUnknownIds((previous) =>
-      previous.filter((id) => id !== cancelTarget.id)
-    );
-
     if (event.status === "cancelled") {
-      setCancelledIds((previous) => [...previous, event.id]);
       setCancelTarget(null);
       onChange();
       showSuccess(action.success);
@@ -43,33 +39,16 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
   }
 
   function confirmCancellation() {
-    if (cancellation.pending || outcomeUnknown) return;
-
-    cancellation.submit(async (signal) => {
-      try {
-        return await action.send(cancelTarget.id, signal);
-      } catch (error) {
-        if (signal.aborted) throw error;
-
-        try {
-          return await getEvent(cancelTarget.id, signal);
-        } catch (recoveryError) {
-          if (!signal.aborted) {
-            setUnknownIds((previous) =>
-              previous.includes(cancelTarget.id)
-                ? previous
-                : [...previous, cancelTarget.id]
-            );
-          }
-          throw recoveryError;
-        }
-      }
-    }, finishCancellation);
+    if (cancellation.pending || status || !hostedEvent || hasEventEnded(hostedEvent)) return;
+    cancellation.submit(
+      (signal) => eventCancellations.cancel(cancelTarget.id, signal),
+      finishCancellation,
+    );
   }
 
   function retryStatus() {
     cancellation.submit(
-      (signal) => getEvent(cancelTarget.id, signal),
+      (signal) => eventCancellations.check(cancelTarget.id, signal),
       finishCancellation
     );
   }
@@ -79,34 +58,11 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
     (event) =>
       userId &&
       event.organizerId === userId &&
-      !cancelledIds.includes(event.id)
+      eventCancellations.statusById.get(event.id) !== "cancelled"
   ) ?? [];
   const hosting = activeTab === "hosting";
   const displayedEvents = hosting ? hostingEvents : joinedEvents;
-  const [now, setNow] = useState(Date.now);
-
-  useEffect(() => {
-    const updateNow = () => setNow(Date.now());
-    updateNow();
-
-    const timer = setInterval(updateNow, 1000);
-
-    window.addEventListener("focus", updateNow);
-    document.addEventListener("visibilitychange", updateNow);
-
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", updateNow);
-      document.removeEventListener("visibilitychange", updateNow);
-    };
-  }, [refreshing, activeTab]);
-
-  const isPastEvent = (event) =>
-    eventTimestamp(
-      event.date,
-      event.endTime,
-      event.timezone || "America/New_York"
-    ) <= now;
+  const isPastEvent = (event) => hasEventEnded(event, now);
 
   const compareEvents = (a, b) =>
     eventTimestamp(a.date, a.startTime, a.timezone || "America/New_York") -
@@ -184,8 +140,8 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
                   </p>
                 )}
                 {list.map((event) => (
-                  <EventCard key={event.id} event={event} className="my-event-card" from={activeTab}>
-                    {hosting && (
+                  <EventCard key={event.id} event={event} className="my-event-card" from={activeTab} ended={label === "Past events"}>
+                    {hosting && label === "Upcoming events" && (
                       <>
                         <Link
                           className="doin-button doin-button--secondary my-event-edit-link"
@@ -217,15 +173,15 @@ export default function MyEvents({ events, currentUser, loading, refreshing, err
       </section>
       <ConfirmationDialog
         action={action}
-        pending={cancellation.pending}
-        disabled={!stillHosting}
+        pending={cancellation.pending || status === "sending"}
+        disabled={!hostedEvent || ended || status === "cancelled"}
         outcomeUnknown={outcomeUnknown}
         onRetry={retryStatus}
         error={
           outcomeUnknown
             ? "Unable to confirm cancellation. Retry the status check."
-            : cancellation.error ||
-            (action && !stillHosting
+            : (ended ? "Event ended." : cancellation.error) ||
+            (action && !hostedEvent
               ? "This event is no longer available."
               : "")
         }

@@ -250,8 +250,8 @@ function api(method, path) {
 
         expect(response.status).to.equal(200);
         expect(response.body.timezone).to.equal("GMT");
-        expect(Event.find().cast(Event, capturedFilter).$expr).to.deep.equal({
-            $eq: ["$timezone", { $literal: "GMT" }],
+        expect(Event.find().cast(Event, capturedFilter).$and[0].$expr).to.deep.equal({
+            $eq: [{ $ifNull: ["$timezone", "America/New_York"] }, { $literal: "GMT" }],
         });
     });
 

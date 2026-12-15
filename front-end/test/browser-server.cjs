@@ -12,11 +12,12 @@ async function startBrowserServer(repo, clientDirectory) {
   const mongoose = createRequire(path.join(backend, "package.json"))("mongoose");
   const [
     { createApp }, { getTestDatabaseConfig },
-    { getUserFixtures, getEventFixtures, getConnectionRequestFixtures },
+    { getUserFixtures, getConnectionRequestFixtures },
+    { getFutureEventFixtures },
     { SESSION_LIFETIME_SECONDS, signSessionToken },
   ] = await Promise.all([
     load("src/app.js"), load("test/helpers/database.js"),
-    load("src/data/databaseFixtures.js"), load("src/shared/jwt.js"),
+    load("src/data/databaseFixtures.js"), load("test/helpers/fixtures.js"), load("src/shared/jwt.js"),
   ]);
 
   const { uri, databaseName } = getTestDatabaseConfig();
@@ -88,7 +89,7 @@ async function startBrowserServer(repo, clientDirectory) {
     await User.insertMany(getUserFixtures().map((user) => ({
       ...user, credentials: { salt: randomBytes(16).toString("hex"), hash: randomBytes(64).toString("hex") },
     })));
-    await Event.insertMany(getEventFixtures());
+    await Event.insertMany(getFutureEventFixtures());
     await ConnectionRequest.insertMany(getConnectionRequestFixtures());
 
     server.listen(0, "127.0.0.1");

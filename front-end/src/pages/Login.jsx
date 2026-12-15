@@ -12,7 +12,6 @@ export default function Login() {
   });
 
   const [errors, setErrors] = useState({});
-  const [resetMessage, setResetMessage] = useState("");
   const [error, setError] = useState("");
 
   function handleChange(event) {
@@ -60,12 +59,6 @@ export default function Login() {
     } catch (failure) {
       setError(failure.message);
     }
-  }
-
-  function handleForgotPassword() {
-    setResetMessage(
-      "Password reset will be available when account services are connected.",
-    );
   }
 
   return (
@@ -128,18 +121,6 @@ export default function Login() {
               </p>
             )}
           </div>
-
-          <div className="auth-forgot">
-            <button type="button" onClick={handleForgotPassword} disabled={authPending}>
-              Forgot password?
-            </button>
-          </div>
-
-          {resetMessage && (
-            <p className="auth-notice" role="status">
-              {resetMessage}
-            </p>
-          )}
 
           {error && <p className="doin-field-error" role="alert">{error}</p>}
 

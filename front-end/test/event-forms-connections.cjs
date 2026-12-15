@@ -10,8 +10,8 @@ const viewport = { width: 393, height: 852 };
 const draft = {
   title: "Coffee & Sketching",
   description: "Bring a sketchbook and spend an hour drawing over coffee. All experience levels are welcome. We’ll meet by the front entrance.",
-  date: "2026-11-28",
-  startTime: "10:30",
+  date: "2054-11-28",
+  startTime: "10:37",
   endTime: "12:00",
   location: "Washington Square Park",
   category: "Art",
@@ -215,16 +215,13 @@ async function main() {
     const accepted = await api(owner.context, "POST", "/connections/requests", 201, "user-jordan", { recipientId: owner.user.id });
     await api(owner.context, "PATCH", "/connections/requests/" + accepted.id, 200, owner.user.id, { status: "accepted" });
 
-    await check("Create Event uses named groups and native date and time controls", async () => {
+    await check("Create Event uses named groups and branded schedule controls", async () => {
       await eventForm(host, "/create-event");
       for (const legend of ["Event information", "Date and time", "Location and attendance"]) {
         await form(host).getByRole("group", { name: legend, exact: true }).waitFor();
       }
       await snapshot(host, "create-top");
       measurements.create = await measure(host);
-      assert.equal(await field(host, "date").getAttribute("type"), "date");
-      assert.equal(await field(host, "startTime").getAttribute("type"), "time");
-      assert.equal(await field(host, "endTime").getAttribute("type"), "time");
       assert.match(await field(host, "startTime").getAttribute("aria-describedby"), /event-timezone-hint/);
       await fillForm(host);
       await show(field(host, "date"));
@@ -235,6 +232,51 @@ async function main() {
       await snapshot(host, "create-lower");
     });
 
+    await check("Calendar and time controls support keyboard entry, arbitrary minutes and focus return", async () => {
+      await host.setViewportSize({ width: 390, height: 844 });
+      const date = field(host, "date");
+      await date.fill("2054-11-27");
+      const openCalendar = button(host, "Open calendar");
+      await openCalendar.press("Enter");
+      const calendar = host.getByRole("dialog", { name: "Choose date" });
+      await assertFocused(calendar.getByRole("button", { name: /November 27, 2054/ }));
+      await button(calendar, "Next month").click();
+      await calendar.getByText("December 2054", { exact: true }).waitFor();
+      await button(calendar, "Previous month").click();
+      await calendar.getByText("November 2054", { exact: true }).waitFor();
+      await calendar.getByRole("button", { name: /November 27, 2054/ }).focus();
+      await host.keyboard.press("ArrowRight");
+      await assertFocused(calendar.getByRole("button", { name: /November 28, 2054/ }));
+      assert.equal(await calendar.locator('[aria-selected="true"]').innerText(), "27");
+      await snapshot(host, "calendar-keyboard-mobile");
+      await host.keyboard.press("Enter");
+      assert.equal(await date.inputValue(), draft.date);
+      await assertFocused(openCalendar);
+
+      const start = field(host, "startTime");
+      await start.fill("10:36 PM");
+      const openTime = button(host, "Choose start time");
+      await openTime.click();
+      const dialog = host.getByRole("dialog", { name: "Choose start time" });
+      assert.equal(await dialog.getByLabel("Hour", { exact: true }).inputValue(), "10");
+      assert.equal(await dialog.getByLabel("Minute", { exact: true }).inputValue(), "36");
+      assert.equal(await button(dialog, "PM").getAttribute("aria-pressed"), "true");
+      await button(dialog, "AM").click();
+      await button(dialog, "Increase minute").click();
+      await snapshot(host, "time-picker-mobile");
+      await host.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await assertFocused(openTime);
+      assert.equal(await start.inputValue(), "10:36 PM");
+      await openTime.click();
+      await button(dialog, "AM").click();
+      await dialog.getByLabel("Minute", { exact: true }).fill("37");
+      await button(dialog, "Use time").click();
+      assert.equal(await start.inputValue(), "10:37 AM");
+      await assertFocused(openTime);
+      await host.setViewportSize(viewport);
+    });
+
     await check("native required date and reversed time produce linked inline feedback", async () => {
       const create = button(host, "Create Event");
       await field(host, "date").fill("");
@@ -242,12 +284,16 @@ async function main() {
       await assertFocused(field(host, "date"));
       assert.equal(await field(host, "date").getAttribute("aria-invalid"), "true");
       assert.match(await field(host, "date").getAttribute("aria-describedby"), /event-field-error/);
-      await host.locator(".event-date-display + [role=alert]").waitFor();
+      await host.locator(".picker-input + [role=alert]").waitFor();
+      await field(host, "date").fill("2026-02-30");
+      await create.click();
+      await assertFocused(field(host, "date"));
+      await host.getByText("Enter a valid date in YYYY-MM-DD format.").waitFor();
       await field(host, "date").fill(draft.date);
       await field(host, "endTime").fill("09:00");
       await create.click();
       await assertFocused(field(host, "endTime"));
-      assert.equal(await host.locator("#event-end + [role=alert]").textContent(), "End time must be after start time.");
+      assert.equal(await host.locator("#event-time-error").textContent(), "End time must be after start time.");
       assert.equal(await field(host, "endTime").getAttribute("aria-invalid"), "true");
       await snapshot(host, "create-invalid");
       await field(host, "endTime").fill(draft.endTime);
@@ -283,7 +329,8 @@ async function main() {
       }
       await host.getByRole("alert").filter({ hasText: "Create service unavailable." }).waitFor();
       for (const [key, value] of Object.entries(draft)) {
-        assert.equal(await field(host, key).inputValue(), String(value));
+        const expected = { startTime: "10:37 AM", endTime: "12:00 PM" }[key] ?? String(value);
+        assert.equal(await field(host, key).inputValue(), expected);
       }
       await host.unroute("**/api/events", inject);
       await snapshot(host, "create-service-error");

@@ -18,9 +18,9 @@ export default function PersonCard({
     currentUserInterests.includes(interest)
   );
 
-  const otherInterests = interests.filter((interest) =>
-    !currentUserInterests.includes(interest)
-  );
+  const sharedCount = sharedInterests.length;
+  const preview = sharedCount ? sharedInterests : interests;
+  const remaining = Math.max(0, preview.length - 3);
 
   return (
     <Link
@@ -36,29 +36,21 @@ export default function PersonCard({
         <h2>{person.name}</h2>
 
         <small id={interestsId} className="person-interests">
-          {sharedInterests.length > 0 ? (
-            <>
-              <span className="shared-interest-label">
-                Shared interests
-              </span>
-
-              <span className="shared-interests">
-                {sharedInterests.map((interest) => (
-                  <span className="shared-interest" key={interest}>
-                    {interest}
-                  </span>
-                ))}
-              </span>
-            </>
-          ) : (
-            <span className="no-shared-interests">
-              No shared interests
+          <span className={sharedCount ? "shared-interest-label" : "no-shared-interests"}>
+            {sharedCount ? `${sharedCount} shared ${sharedCount === 1 ? "interest" : "interests"}` : "No shared interests"}
+          </span>
+          {sharedCount > 0 && (
+            <span className="shared-interests">
+              {preview.slice(0, 3).map((interest) => (
+                <span className="shared-interest" key={interest}>{interest}</span>
+              ))}
+              {remaining > 0 && <MoreInterests count={remaining} />}
             </span>
           )}
-
-          {otherInterests.length > 0 && (
+          {sharedCount === 0 && preview.length > 0 && (
             <span className="other-interests">
-              {otherInterests.join(" · ")}
+              {preview.slice(0, 3).join(" · ")}
+              {remaining > 0 && <> <MoreInterests count={remaining} /></>}
             </span>
           )}
         </small>
@@ -67,4 +59,10 @@ export default function PersonCard({
       <Icon name="next" />
     </Link>
   );
+}
+
+function MoreInterests({ count }) {
+  return <span className="interest-overflow"><span aria-hidden="true">+{count}</span>
+    <span className="doin-sr-only">{count} more {count === 1 ? "interest" : "interests"}</span>
+  </span>;
 }

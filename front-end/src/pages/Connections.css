@@ -62,24 +62,58 @@
 .connection-suggested { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .connection-suggested .connection-request-actions .doin-button { padding-inline: 9px; }
 
-.doin-page--app .connection-discover-more {
-  justify-self: start;
-  border-color: transparent;
-  padding-inline: 6px;
+.connections-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--doin-space-sm);
+}
+
+.connection-nav-link {
+  display: flex;
+  align-items: center;
+  gap: var(--doin-space-xs);
+  border-radius: var(--doin-radius);
   color: var(--doin-brand-ink);
-  background: transparent;
+  font-size: .8125rem;
+  font-weight: 700;
+  text-decoration: none;
 }
-.connection-empty {
+
+.connection-nav-link .doin-icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.connection-nav-link:focus-visible {
+  outline: var(--doin-focus-width) solid var(--doin-focus-color);
+  outline-offset: 2px;
+}
+
+.connection-more-link {
+  min-block-size: 28px;
+  padding-inline: var(--doin-space-xs);
+}
+
+.connection-suggestions-empty {
   display: grid;
-  gap: 6px;
+  gap: var(--doin-space-xs);
+  padding: var(--doin-space-md);
 }
 
-.connection-empty p {
-  margin: 0;
-  line-height: 1.5;
+.connection-events-link {
+  min-block-size: var(--doin-control-size);
+  margin-block-start: var(--doin-space-xs);
+  padding-inline: var(--doin-space-sm);
+  background: var(--doin-canvas);
 }
 
-.connection-empty .doin-button {
-  justify-self: start;
-  margin-top: 4px;
+.connection-link-chevron { margin-inline-start: auto; }
+
+@media (hover: hover) {
+  .connection-nav-link:hover { background: var(--doin-lavender); }
 }
+
+.connection-empty { line-height: 1.5; }

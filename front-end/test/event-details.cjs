@@ -10,7 +10,7 @@ const viewport = { width: 393, height: 852 };
 const fixture = {
   title: "Coffee & Sketching",
   description: "Bring a sketchbook and spend an hour drawing over coffee. All experience levels are welcome. We’ll meet by the front entrance.",
-  date: "2026-11-28",
+  date: "2054-11-28",
   startTime: "10:30",
   endTime: "12:00",
   location: "Washington Square Park",
@@ -195,7 +195,7 @@ async function main() {
     await check("zero attendance, formatted schedule, and first-viewport RSVP", async () => {
       await visit(attendee, route);
       const info = attendee.locator(".event-info");
-      await words(info, "Sat, Nov 28, 2026").waitFor();
+      await words(info, "Sat, Nov 28, 2054").waitFor();
       await words(info, "10:30 AM–12 PM").waitFor();
       await words(info, "Eastern Time").waitFor();
       assert.equal(await info.locator("time").getAttribute("datetime"), fixture.date);
@@ -274,7 +274,7 @@ async function main() {
       const confirm = button(prompt, "Confirm RSVP");
       await hasFocus(confirm);
       assert.match(await prompt.innerText(), /Sat, Nov 28/);
-      assert.doesNotMatch(await prompt.innerText(), /2026-11-28/);
+      assert.doesNotMatch(await prompt.innerText(), /2054-11-28/);
       await capture(attendee, "dialog-join");
       await attendee.keyboard.press("Escape");
       await prompt.waitFor({ state: "hidden" });
@@ -337,11 +337,15 @@ async function main() {
     });
 
     await check("Completed events automatically move to Past", async () => {
-  const page = await owner.context.newPage();
+  const context = await browser.newContext({
+    viewport, isMobile: true, hasTouch: true,
+    storageState: await owner.context.storageState(),
+  });
+  const page = await context.newPage();
 
   try {
     await page.clock.install({
-      time: new Date("2026-11-28T16:59:59Z"),
+      time: new Date("2054-11-28T16:59:59Z"),
     });
 
     await visit(page, "/my-events", "My Events");
@@ -360,8 +364,17 @@ async function main() {
     await heading(past, fixture.title).waitFor();
 
     assert.equal(await heading(upcoming, fixture.title).count(), 0);
+    await words(past, "Event ended").waitFor();
+    assert.equal(await link(past, "Edit Event: " + fixture.title).count(), 0);
+    assert.equal(await button(past, "Cancel Event: " + fixture.title).count(), 0);
+    await link(past, fixture.title).click();
+    await words(page.getByRole("status"), "Event ended").waitFor();
+    assert.equal(await link(page, "Edit Event").count(), 0);
+    assert.equal(await button(page, "Cancel Event").count(), 0);
+    await visit(page, route + "/edit", "Edit Event");
+    await words(page.getByRole("alert"), "Event ended. It can no longer be edited.").waitFor();
   } finally {
-    await page.close();
+    await context.close();
   }
 });
 
@@ -516,7 +529,7 @@ async function main() {
 
       await words(
         prompt.getByRole("alert"),
-        "Participation request failed."
+        "Participation request failed. Check whether the action completed before trying again."
       ).waitFor();
 
       assert.equal(await heading(attendee, fixture.title).isVisible(), true);

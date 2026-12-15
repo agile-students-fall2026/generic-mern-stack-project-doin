@@ -57,7 +57,22 @@
   white-space: pre-wrap;
 }
 
-.user-profile-interests { display: flex; flex-wrap: wrap; gap: 6px; }
+.user-profile-interest-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--doin-space-md);
+}
+
+.user-profile-interest-heading span { color: var(--doin-muted); font-size: .8125rem; }
+
+.user-profile-interests {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 
 .user-profile-interest {
   padding: 3px 7px;
@@ -67,6 +82,23 @@
   font-size: .75rem;
   font-weight: 700;
 }
+
+.user-profile-interest[data-public] {
+  background: var(--doin-surface);
+  color: var(--doin-text);
+  border: 1px solid var(--doin-line);
+}
+
+.user-profile-interest[data-shared] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--doin-space-xs);
+  background: var(--doin-lavender);
+  color: var(--doin-brand-ink);
+  border-color: var(--doin-lavender);
+}
+
+.user-profile-interest .doin-icon { inline-size: 14px; block-size: 14px; }
 
 .user-profile-actions { display: grid; gap: 8px; }
 .user-profile-secondary-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

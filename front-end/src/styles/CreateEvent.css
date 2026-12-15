@@ -53,23 +53,6 @@
   overflow-wrap: anywhere;
 }
 
-.event-date-display { position: relative; }
-.event-readable-date { display: none; }
-
-@supports selector(input::-webkit-datetime-edit) {
-  .event-date-display:not(:focus-within) .event-readable-date {
-    position: absolute;
-    inset: 0 34px 0 10px;
-    display: flex;
-    align-items: center;
-    pointer-events: none;
-    font-weight: 400;
-    line-height: 1.1;
-  }
-
-  .event-date-display:not(:focus-within) input::-webkit-datetime-edit { color: transparent; }
-}
-
 .event-duration {
   justify-self: start;
   padding: 4px 8px;

@@ -1,6 +1,6 @@
 .discover .person-card {
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr) 18px;
+  grid-template-columns: 44px minmax(0, 1fr) 18px;
   align-items: center;
   gap: 10px;
   min-height: 72px;
@@ -14,8 +14,8 @@
 }
 
 .discover .person-card img {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   box-sizing: border-box;
   padding: 4px;
   border-radius: 50%;
@@ -50,7 +50,7 @@
 }
 
 .discover .person-interests {
-  line-height: 1.5;
+  line-height: 1.35;
 }
 
 .discover .shared-interest-label {
@@ -66,8 +66,8 @@
   gap: 4px;
 }
 
-.discover .shared-interest {
-  padding: 2px 8px;
+.discover :is(.shared-interest, .interest-overflow) {
+  padding: 2px 7px;
   border-radius: 12px;
   background: var(--doin-lavender);
   color: var(--doin-brand-ink);
@@ -76,9 +76,15 @@
   box-sizing: border-box;
 }
 
+.discover .interest-overflow {
+  background: var(--doin-canvas);
+  color: var(--doin-muted);
+  white-space: nowrap;
+}
+
 .discover .other-interests {
   display: block;
-  margin-top: 4px;
+  margin-top: 2px;
   color: var(--doin-muted);
   overflow-wrap: anywhere;
 }

@@ -1,6 +1,8 @@
 # Production Readiness and Smoke Tests
 
-Related to #279
+Production origin · [https://157.230.56.210/](https://157.230.56.210/)
+
+The December 14 Sprint 4 acceptance verified public HTTPS, direct navigation to an events route, liveness, database readiness, signed-in session restoration, and logout. The table below is a checklist for future releases. [Verified production deployment](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/actions/runs/49437496233) · [Issue #279](https://github.com/agile-students-fall2026/generic-mern-stack-project-doin/issues/279)
 
 ## Readiness
 
@@ -74,7 +76,7 @@ PY
 
 Match both values against the running image, then match the revision to the deploy job summary. If recovery is pending or any values disagree, resolve the release state before recording results. [Release recovery](continuous-deployment.md#recovery-and-capacity)
 
-For a manually built Compose image without a revision label, match the running image ID to the SHA in the verified build and cutover record. For systemd, identify the running backend process with `systemctl status "$unit"`, resolve its release directory through `/proc/<pid>/cwd`, and match that artifact to the recorded SHA. Leave the SHA pending if it cannot be established. Recheck the running revision before signing off. If the release changed during the smoke, repeat the checks against the new revision.
+Recheck the running revision before signing off. If the release changed during the smoke, repeat the checks against the new revision.
 
 - Deployment URL: Pending
 - Full deployed commit SHA: Pending

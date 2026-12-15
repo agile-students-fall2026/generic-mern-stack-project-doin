@@ -55,7 +55,10 @@ export default function DiscoverPeople({ refreshKey, userId, relationships,curre
           onChange={(event) => update({ search: event.target.value })} />
       </div>
       <BrowseFilters label="Interest filters" open={open} onToggle={(open) => update({ open })}
-        active={selected.map((value) => [value, value])} summaryRef={summary} onClear={() => {
+        active={selected.map((value) => [value, value])} summaryRef={summary} onRemove={(interest) => {
+          choose(interest, false);
+          summary.current?.focus();
+        }} onClear={() => {
           update({ selected: [] });
           summary.current?.focus();
         }}>

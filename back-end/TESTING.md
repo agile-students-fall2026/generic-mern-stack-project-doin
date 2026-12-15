@@ -198,7 +198,7 @@ To run the eight migrated suites from the repository root, prepare `back-end/.en
 )
 ```
 
-| Harness | Coverage | Verified scenarios |
+| Harness | Coverage | Sprint 3 verified scenarios |
 | --- | --- | ---: |
 | `account-and-cross-feature-workflows.cjs` | Authentication, onboarding, profile uploads, and cross-feature updates | 15 |
 | `event-and-connection-workflows.cjs` | Scheduling, event images, guest capacity, and relationships across sessions | 7 |
@@ -261,7 +261,7 @@ Run `npm --prefix back-end test -- --grep 'Production HTTP security'` for the pr
 
 After teammate review and deployment, run these checks against the approved public HTTPS origin.
 
-1. For systemd, set `APP_LISTEN_HOST=127.0.0.1` in its private production environment. On the Droplet, run `sudo ss -ltnp 'sport = :5000'` and confirm Express listens only on `127.0.0.1:5000`. For Compose on native Linux Docker Engine, run `docker compose port app 5000` and confirm it reports `127.0.0.1:5000`. Complete both the [forwarding capture](#check-forwarding-through-the-active-https-location) and [unrelated-container isolation check](#check-compose-isolation-from-unrelated-containers) before sign-off. In either case, run `sudo nginx -t` and confirm the active HTTPS location uses that upstream, replaces forwarding headers, and passes the backend's JSON errors through. [Nginx reverse proxy settings](../docs/authentication-conventions.md#nginx-reverse-proxy)
+1. On the Droplet, confirm the Compose service publishes port 5000 on `127.0.0.1`. Complete the [forwarding capture](#check-forwarding-through-the-active-https-location) and [unrelated-container isolation check](#check-compose-isolation-from-unrelated-containers). Run `sudo nginx -t` and confirm the active HTTPS location uses that upstream, replaces forwarding headers, and passes the backend’s JSON errors through. [Nginx reverse proxy settings](../docs/authentication-conventions.md#nginx-reverse-proxy)
 2. From an external client, set `origin` to the deployed `https://` origin with no trailing slash. Run `curl -sSI "http://${origin#https://}/"` and confirm it redirects to HTTPS. Confirm `curl --connect-timeout 3 --max-time 5 "http://${origin#https://}:5000/api/health"` cannot connect. Run `curl -fSs -D - "$origin/api/health"` and confirm HTTP 200 and `{"status":"ok"}` over trusted TLS. Run `curl -fSs -D - -o /dev/null "$origin/static/images/event-default.svg"` and `curl -fSs -D - -o /dev/null -H 'Accept: text/html' "$origin/login"`. Confirm the expected content types, CSP, `nosniff`, `no-referrer`, `DENY`, and absence of `X-Powered-By`.
 3. In a clean browser session, use an approved disposable account to check registration, normal login and profile restoration after reload. In browser storage tools check the `__Host-doin_session` cookie's `Secure`, `HttpOnly`, `SameSite=Strict`, and `Path=/` attributes without copying its value. Render an external HTTPS image, upload and save a local profile image, and verify event artwork and the attendance bar. Reload a signed-in event deep link and use the in-app back control. Check the browser console for CSP violations on these flows. Leave the disposable session signed in for the logout check.
 4. After the last login or registration request from the verification network has aged out for 15 minutes, run the commands below from that network. Use an address reserved for verification so exhausting its quotas does not affect other users behind the same public address. The empty JSON requests exercise validation without creating accounts or sessions. The expected results are 20 login responses with HTTP 400 then a 429, and independently 10 registration responses with HTTP 400 then a 429.
@@ -290,11 +290,11 @@ Use a credential-free health request from an approved external network with a kn
 probe_marker=$(openssl rand -hex 16) && printf '%s\n' "$probe_marker"
 ```
 
-On the Droplet, run this pipeline with `dumpcap`, `tshark`, and `python3` available. The command shows the systemd loopback capture. For Compose, run `docker network inspect doin_default --format 'br-{{printf "%.12s" .Id}}'` to get the app bridge interface. Use that interface in place of `lo` and use `tcp dst port 5000` as the capture filter. The raw packets go directly into a pipe. Keep the pipeline together so that only the source IP and the allowed headers reach the terminal. Output appears when the 30-second capture ends. [Dumpcap manual](https://www.wireshark.org/docs/man-pages/dumpcap.html) · [TShark manual](https://www.wireshark.org/docs/man-pages/tshark.html)
+On the Droplet, run this pipeline with `dumpcap`, `tshark`, and `python3` available. Capture the upstream request on the Compose bridge. The raw packets go directly into a pipe. Keep the pipeline together so that only the source IP and the allowed headers reach the terminal. Output appears when the 30-second capture ends. [Dumpcap manual](https://www.wireshark.org/docs/man-pages/dumpcap.html) · [TShark manual](https://www.wireshark.org/docs/man-pages/tshark.html)
 
 ```bash
-sudo dumpcap -q -i lo -a duration:30 \
-  -f 'dst host 127.0.0.1 and tcp dst port 5000' -w - |
+doin_bridge=$(sudo docker network inspect doin_default --format 'br-{{printf "%.12s" .Id}}')
+sudo dumpcap -q -i "$doin_bridge" -a duration:30 -f 'tcp dst port 5000' -w - |
   tshark -n -r - -d tcp.port==5000,http \
     -Y "http.request.uri == \"/api/health?proxy-check=${probe_marker:?Generate a fresh marker first}\"" \
     -T json -e ip.src -e http.request.line |
@@ -324,7 +324,7 @@ curl -q -fSs "$origin/api/health?proxy-check=${probe_marker:?Paste the probe mar
   -H 'Forwarded: for=192.0.2.1;proto=http;host=example.invalid'
 ```
 
-Expect HTTP 200 and a matching upstream packet. The source IP must be `127.0.0.1` for systemd or the single trusted gateway configured in Compose. `X-Forwarded-For` must contain only the known client egress IP, and `X-Real-IP` must match. `X-Forwarded-Proto` must be `https`, `X-Forwarded-Host` and `Host` must match the deployed host, and `Forwarded` must be absent. These are Express's inputs for `req.ip`, `req.protocol`, and `req.hostname`. Confirm client IP handling end to end with the independent quotas in step 5. Check public port 5000 over each active public address family.
+Expect HTTP 200 and a matching upstream packet. The source IP must be the single trusted gateway configured in Compose. `X-Forwarded-For` must contain only the known client egress IP, and `X-Real-IP` must match. `X-Forwarded-Proto` must be `https`, `X-Forwarded-Host` and `Host` must match the deployed host, and `Forwarded` must be absent. These are Express's inputs for `req.ip`, `req.protocol`, and `req.hostname`. Confirm client IP handling end to end with the independent quotas in step 5. Check public port 5000 over each active public address family.
 
 #### Check Compose isolation from unrelated containers
 
@@ -336,7 +336,7 @@ docker inspect --format '{{(index .NetworkSettings.Networks "doin_default").IPAd
 
 Use an ordinary disposable container on Docker's default bridge and repeat on any other bridge used by unrelated workloads. Keep the probe off the app bridge and use its normal network privileges. Try a credential-free request to `http://<app-container-ip>:5000/api/health` and to `http://<host-address>:5000/api/health` for the host addresses reachable from that network, including the bridge gateway. Include any configured Docker host-gateway address. With curl, use `--noproxy '*' --connect-timeout 3 --max-time 5` and omit `--fail` so an HTTP error cannot be mistaken for isolation. Confirm the probe could run and that every connection was refused, blocked, or unroutable. A bad address, DNS failure, or failed probe setup leaves the check incomplete.
 
-Any direct connection to Express from an unrelated container fails the isolation check. If isolation fails or the observed Nginx socket peer differs from `APP_TRUST_PROXY_IP`, abort the cutover, roll back, and reassess the network configuration. [Rollback to systemd](../README.md#rollback-to-systemd)
+Any direct connection to Express from an unrelated container fails the isolation check. If isolation fails or the observed Nginx socket peer differs from `APP_TRUST_PROXY_IP`, reassess the network configuration before approving the release. [Release recovery and rollback](../docs/continuous-deployment.md#recovery-and-capacity)
 
 ## Final integration verification (#189)
 

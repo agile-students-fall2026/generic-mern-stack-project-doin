@@ -18,7 +18,7 @@ describe("[Elize] MongoDB Event Discovery", function () {
         _id: eventId,
         title: "Tennis Meetup",
         description: "Play tennis with friends.",
-        date: "2026-12-10",
+        date: "2054-12-10",
         startTime: "15:00",
         endTime: "17:00",
         timezone: "America/New_York",

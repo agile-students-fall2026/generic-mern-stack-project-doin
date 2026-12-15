@@ -15,6 +15,11 @@ export {
   getConnectionRequestFixtures,
 } from "../../src/data/databaseFixtures.js";
 
+// Active-event tests use the same November calendar as the canonical seed dates.
+export function getFutureEventFixtures() {
+  return getEventFixtures().map((event) => ({ ...event, date: event.date.replace(/^2026-/, "2054-") }));
+}
+
 export async function seedTestDatabase({
   User,
   Event,

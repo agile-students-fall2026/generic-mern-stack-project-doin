@@ -115,7 +115,7 @@
 }
 
 .browse-filter-count,
-.browse-active-filters li {
+.browse-filter-pill {
   background: var(--doin-lavender);
   color: var(--doin-brand-ink);
   border-radius: 6px;
@@ -129,7 +129,7 @@
   flex-wrap: wrap;
   gap: 5px;
   padding: 0;
-  margin-block-start: -5px;
+  margin-block: -8px;
   list-style: none;
 }
 
@@ -166,10 +166,15 @@
   color: inherit;
   font: inherit;
   cursor: pointer;
-  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--doin-control-size);
+  min-inline-size: var(--doin-control-size);
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+
+.browse-filter-pill { padding: 3px 6px; }
 
 .browse-remove-filter:focus-visible {
   outline: var(--doin-focus-width) solid var(--doin-focus-color);

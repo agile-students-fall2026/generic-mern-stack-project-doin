@@ -7,9 +7,10 @@ import ConfirmationDialog from "../Components/ConfirmationDialog";
 import EventArtwork from "../Components/EventArtwork";
 import Icon from "../Components/Icon";
 import { cancelEventAction } from "../eventActions";
-import { formatEventDate, formatEventTimeRange, formatEventTimeZone } from "../eventFormat";
+import { formatEventDate, formatEventTimeRange, formatEventTimeZone, hasEventEnded } from "../eventFormat";
 import "../styles/EventDetails.css";
 import useApiData from "../useApiData";
+import useEventNow from "../useEventNow";
 import useSubmission from "../useSubmission";
 import useToast from "../useToast";
 import { eventProfilePath, useOrigin, useViewState } from "../viewHistory";
@@ -64,8 +65,9 @@ function EventInformation({ event }) {
   );
 }
 
-function unavailableReason(action, { cancelled, isAttending, isFull, canManage }) {
+function unavailableReason(action, { cancelled, ended, isAttending, isFull, canManage }) {
   if (cancelled) return "This event was canceled.";
+  if (ended) return "Event ended.";
   if (action === "join" && isAttending) return "You already joined this event.";
   if (action === "join" && isFull) return "This event is full.";
   if (action === "leave" && !isAttending) return "Your RSVP has already been removed.";
@@ -83,13 +85,15 @@ const EventDetails = (props) => {
   const attendeeIds = (event.attendeeIds ?? []).filter((id) => id !== event.organizerId);
   const isHost = currentUser?.id === event.organizerId;
   const cancelled = event.status === "cancelled";
+  const now = useEventNow();
+  const ended = hasEventEnded(event, now);
   const attendees = useApiData(
     showAttendees && attendeeIds.length > 0 ? JSON.stringify(attendeeIds) : null,
     loadAttendees,
     props.refreshKey,
   );
   const [confirmation, setConfirmation] = useState("");
-  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
+  const [rsvpOutcomeUnknown, setRsvpOutcomeUnknown] = useState(false);
   const headingRef = useRef(null);
   const { pending, error, setError, submit } = useSubmission();
   const showSuccess = useToast();
@@ -98,13 +102,17 @@ const EventDetails = (props) => {
   const isFull = attendeeIds.length >= event.capacity;
   const remaining = Math.max(0, event.capacity - attendeeIds.length);
   const spots = `${remaining} guest ${remaining === 1 ? "spot" : "spots"} left`;
-  const action = confirmation === "cancel" ? cancelEventAction(event.title) : eventActions[confirmation];
+  const isCancellation = confirmation === "cancel";
+  const cancellationStatus = props.eventCancellations.statusById.get(event.id);
+  const outcomeUnknown = isCancellation ? cancellationStatus === "unknown" : rsvpOutcomeUnknown;
+  const actionPending = pending || (isCancellation && cancellationStatus === "sending");
+  const action = isCancellation ? cancelEventAction(event.title) : eventActions[confirmation];
   const date = formatEventDate(event.date);
   const descriptions = {
     join: `Join ${event.title} at ${event.location}${date ? ` on ${date}` : ""}?`,
     leave: "Your RSVP will be removed and your spot will become available.",
   };
-  const unavailable = action && unavailableReason(confirmation, { cancelled, isAttending, isFull, canManage: props.canManage });
+  const unavailable = action && unavailableReason(confirmation, { cancelled, ended, isAttending, isFull, canManage: props.canManage });
   const actionDisabled = !currentUser || Boolean(unavailable);
   const organizerIdentity = (
     <>
@@ -114,14 +122,19 @@ const EventDetails = (props) => {
   );
 
   function openConfirmation(event, nextAction) {
-    if (pending || outcomeUnknown) return;
+    if (pending || rsvpOutcomeUnknown || hasEventEnded(props.event)) return;
     event.currentTarget.focus({ preventScroll: true });
     setError("");
     setConfirmation(nextAction);
   }
 
   function submitAction() {
-    if (!action || pending || actionDisabled || outcomeUnknown) return;
+    if (!action || actionPending || actionDisabled || outcomeUnknown || hasEventEnded(event)) return;
+
+    if (isCancellation) {
+      submit((signal) => props.eventCancellations.cancel(event.id, signal), finishCancellation);
+      return;
+    }
 
     submit(async (signal) => {
       try {
@@ -137,7 +150,7 @@ const EventDetails = (props) => {
           updatedEvent = await getEvent(event.id, signal);
         } catch {
           if (!signal.aborted) {
-            setOutcomeUnknown(true);
+            setRsvpOutcomeUnknown(true);
           }
           throw error;
         }
@@ -158,11 +171,6 @@ const EventDetails = (props) => {
           }
         }
 
-        if (confirmation === "cancel" &&
-          updatedEvent.status === "cancelled") {
-          return updatedEvent;
-        }
-
         props.onEventChange(updatedEvent);
         throw error;
       }
@@ -170,47 +178,42 @@ const EventDetails = (props) => {
       setConfirmation("");
       showSuccess(action.success);
 
-      if (confirmation === "cancel") {
-        props.onCanceled();
-      } else {
-        props.onEventChange(updatedEvent);
-      }
+      props.onEventChange(updatedEvent);
     });
   }
 
-  function retryStatus() {
-  if (!action || pending || !outcomeUnknown) return;
-
-  submit(
-    (signal) => getEvent(event.id, signal),
-    (updatedEvent) => {
-      const hasJoined = updatedEvent.attendeeIds.includes(currentUser.id);
-
-      const succeeded =
-        (confirmation === "join" &&
-          updatedEvent.status === "active" && hasJoined) ||
-        (confirmation === "leave" &&
-          updatedEvent.status === "active" && !hasJoined) ||
-        (confirmation === "cancel" &&
-          updatedEvent.status === "cancelled");
-
-      setOutcomeUnknown(false);
+  function finishCancellation(updatedEvent) {
+    if (updatedEvent.status === "cancelled") {
       setConfirmation("");
-      setError("");
-
-      if (succeeded) {
-        showSuccess(action.success);
-      }
-
-      if (confirmation === "cancel" && succeeded) {
-        props.onCanceled();
-      } else {
-        props.onEventChange(updatedEvent);
-      }
+      showSuccess(action.success);
+      props.onCanceled();
+    } else {
+      props.onEventChange(updatedEvent);
+      setError("The event was not canceled.");
     }
-  );
-}
+  }
 
+  function retryStatus() {
+    if (!action || actionPending || !outcomeUnknown) return;
+
+    if (isCancellation) {
+      submit((signal) => props.eventCancellations.check(event.id, signal), finishCancellation);
+      return;
+    }
+
+    submit(
+      (signal) => getEvent(event.id, signal),
+      (updatedEvent) => {
+        const hasJoined = updatedEvent.attendeeIds.includes(currentUser.id);
+        const succeeded = updatedEvent.status === "active" &&
+          (confirmation === "join" ? hasJoined : !hasJoined);
+        setRsvpOutcomeUnknown(false);
+        setConfirmation("");
+        if (succeeded) showSuccess(action.success);
+        props.onEventChange(updatedEvent);
+      },
+    );
+  }
 
   return (
     <main className="event-details doin-page doin-page--app">
@@ -240,13 +243,14 @@ const EventDetails = (props) => {
           </header>
 
           {cancelled && <p role="status" className="event-cancelled">This event was canceled.</p>}
+          {!cancelled && ended && <p role="status" className="event-ended">Event ended</p>}
           <EventInformation event={event} />
 
           <section className="event-section event-attendance">
-            <h2>Who's going?</h2>
+            <h2>{ended ? "Attendance" : "Who's going?"}</h2>
             <div className="attendee-summary">
-              <p className="attendee-count">{attendeeIds.length}/{event.capacity} attending</p>
-              <p className="spots-remaining">{cancelled ? "RSVP closed" : spots}</p>
+              <p className="attendee-count">{attendeeIds.length}/{event.capacity} {ended ? "attended" : "attending"}</p>
+              <p className="spots-remaining">{cancelled || ended ? "RSVP closed" : spots}</p>
               <div className="attendee-progress" aria-hidden="true">
                 <div
                   className="attendee-progress-fill"
@@ -258,7 +262,7 @@ const EventDetails = (props) => {
             </div>
 
             <div className="event-participation-actions">
-              {currentUser && !isHost && !cancelled && (
+              {currentUser && !isHost && !cancelled && !ended && (
                 <div className="rsvp-actions">
                   {isAttending && (
                     <p className="rsvp-status" role="status">
@@ -332,7 +336,7 @@ const EventDetails = (props) => {
             </div>
           </section>
 
-          {props.canManage && (
+          {props.canManage && !ended && (
             <section className="event-section event-section--plain">
               <h2>Manage event</h2>
               <div className="event-management-actions">
@@ -364,14 +368,15 @@ const EventDetails = (props) => {
                 ? "Checking status..."
                 : action.pendingLabel,
             }}
-            pending={pending}
+            pending={actionPending}
             disabled={actionDisabled}
             error={unavailable || error}
             outcomeUnknown={outcomeUnknown}
+            allowUnknownDismiss={isCancellation || ended}
             onRetry={retryStatus}
             onConfirm={submitAction}
             onDismiss={() => {
-              if (!outcomeUnknown) setConfirmation("");
+              if (isCancellation || ended || !outcomeUnknown) setConfirmation("");
             }}
             fallbackFocusRef={headingRef}
           />

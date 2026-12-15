@@ -2,6 +2,8 @@ import { Router } from "express";
 
 import Event from "../models/Event.js";
 import User from "../models/User.js";
+import { beforeEventEnd, eventEndedError } from "../shared/eventCompletion.js";
+import { hasEventEnded } from "../shared/eventTiming.js";
 
 import { requireAuth } from "../middleware/requireAuth.js";
 
@@ -47,6 +49,8 @@ function validateRsvp(event, userId) {
     return authorization;
   }
 
+  if (hasEventEnded(event)) return eventEndedError;
+
   if (event.attendeeIds.includes(userId)) {
     return {
       status: 409,
@@ -70,6 +74,16 @@ function validateRsvp(event, userId) {
   return null;
 }
 
+function validateLeave(event, userId) {
+  const authorization = authorizeGuestParticipation(event, userId);
+  if (authorization) return authorization;
+  if (hasEventEnded(event)) return eventEndedError;
+  if (!event.attendeeIds.includes(userId)) {
+    return { status: 409, code: "NOT_REGISTERED", message: "You have not joined this event." };
+  }
+  return null;
+}
+
 // POST /api/events/:eventId/rsvp
 router.post(
   "/events/:eventId/rsvp",
@@ -87,11 +101,16 @@ router.post(
       );
     }
 
+    const event = await Event.findById(eventId);
+    const validation = validateRsvp(event, userId);
+    if (validation) return sendRouteError(res, validation);
+
     const updatedEvent = await Event.findOneAndUpdate(
       {
         _id: eventId,
 
         status: "active",
+        ...beforeEventEnd(event),
 
         organizerId: {
           $ne: userId,
@@ -136,9 +155,8 @@ router.post(
     }
 
     // Determine why the conditional update failed.
-    const event = await Event.findById(eventId);
-
-    const error = validateRsvp(event, userId);
+    const currentEvent = await Event.findById(eventId);
+    const error = validateRsvp(currentEvent, userId);
 
     if (error) {
       return sendRouteError(res, error);
@@ -171,9 +189,14 @@ router.delete(
       );
     }
 
+    const event = await Event.findById(eventId);
+    const validation = validateLeave(event, userId);
+    if (validation) return sendRouteError(res, validation);
+
     const updatedEvent = await Event.findOneAndUpdate(
       {
         _id: eventId,
+        ...beforeEventEnd(event),
 
         organizerId: {
           $ne: userId,
@@ -198,23 +221,9 @@ router.delete(
       );
     }
 
-    const event = await Event.findById(eventId);
-
-    const authorization =
-      authorizeGuestParticipation(event, userId);
-
-    if (authorization) {
-      return sendRouteError(res, authorization);
-    }
-
-    if (!event.attendeeIds.includes(userId)) {
-      return sendError(
-        res,
-        409,
-        "NOT_REGISTERED",
-        "You have not joined this event."
-      );
-    }
+    const currentEvent = await Event.findById(eventId);
+    const error = validateLeave(currentEvent, userId);
+    if (error) return sendRouteError(res, error);
 
     return sendError(
       res,

@@ -1,4 +1,5 @@
 import Event from "../../src/models/Event.js";
+import { DEFAULT_EVENT_ZONE } from "../../src/shared/eventTiming.js";
 
 // Stubs the Event model entry points with in-memory documents,
 // the same pattern the other MongoDB tests use, so the suite
@@ -34,13 +35,17 @@ export function mockEventDatabase() {
     for (const [field, condition] of Object.entries(filter)) {
       if (field === "$or") {
         if (!condition.some((clause) => matches(event, clause))) return false;
+      } else if (field === "$and") {
+        if (!condition.every((clause) => matches(event, clause))) return false;
       } else if (field === "$expr") {
-        // The one expression the routes build: the guest count
-        // must stay below capacity.
-        const guests = event.attendeeIds.filter(
-          (id) => id !== event.organizerId,
-        ).length;
-        if (!(guests < event.capacity)) return false;
+        if (condition.$eq) {
+          if ((event.timezone ?? DEFAULT_EVENT_ZONE) !== condition.$eq[1].$literal) return false;
+        } else if (condition.$lt[0] === "$$NOW") {
+          if (!(Date.now() < condition.$lt[1])) return false;
+        } else {
+          const guests = event.attendeeIds.filter((id) => id !== event.organizerId).length;
+          if (!(guests < event.capacity)) return false;
+        }
       } else if (!matchesValue(event[field], condition)) {
         return false;
       }

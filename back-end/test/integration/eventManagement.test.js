@@ -10,7 +10,7 @@ import {
 } from "../helpers/database.js";
 import {
   createAuthenticatedTestUser,
-  getEventFixtures,
+  getFutureEventFixtures,
 } from "../helpers/fixtures.js";
 import { createIntegrationApp } from "../helpers/integrationApp.js";
 
@@ -38,7 +38,7 @@ describe("[Elize] Event Editing and Cancellation API #106", function () {
     otherSession = await createTestSession(Session, otherUser.id);
 
     await Event.insertMany(
-      getEventFixtures().map((event) => ({
+      getFutureEventFixtures().map((event) => ({
         ...event,
         organizerId: organizer.id,
       }))

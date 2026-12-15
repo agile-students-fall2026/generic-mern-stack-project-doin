@@ -31,6 +31,7 @@ import { getUserEvents } from "./api";
 import { useAuth } from "./AuthContext";
 import AuthProvider from "./AuthProvider";
 import useApiData from "./useApiData";
+import useEventCancellations from "./useEventCancellations";
 import useRelationships from "./useRelationships";
 import { signedInPath } from "./useSession";
 import { useEffect } from "react";
@@ -88,6 +89,7 @@ useEffect(() => {
   const userId = user?.profileComplete ? user.id : null;
   const relationships = useRelationships(showsRelationships ? userId : null, refreshKey, location.key);
   const myEvents = useApiData(showsMyEvents ? userId : null, loadMyEvents, refreshKey);
+  const eventCancellations = useEventCancellations();
 
   return (
     <Routes>
@@ -153,6 +155,7 @@ useEffect(() => {
               refreshing={myEvents.refreshing}
               error={myEvents.error}
               onChange={myEvents.invalidate}
+              eventCancellations={eventCancellations}
             />
           }
         />
@@ -189,7 +192,7 @@ useEffect(() => {
         />
         <Route
           path="/events/:eventId"
-          element={<EventPage key={location.pathname} currentUser={user} refreshKey={refreshKey} />}
+          element={<EventPage key={location.pathname} currentUser={user} refreshKey={refreshKey} eventCancellations={eventCancellations} />}
         />
         <Route
           path="/events/:eventId/edit"

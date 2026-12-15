@@ -1,7 +1,7 @@
 import { mock } from "node:test";
 import { expect } from "chai";
 import Event from "../src/models/Event.js";
-import { getEventFixtures } from "../src/data/databaseFixtures.js";
+import { getFutureEventFixtures } from "./helpers/fixtures.js";
 import { app, request } from "./helpers/http.js";
 import { mockConnectionsDatabase } from "./helpers/connectionsDb.js";
 
@@ -47,7 +47,7 @@ describe("[Alpartun] Event scheduling, guest capacity, images, and relationship 
   });
 
   it("reports public aggregate stats without exposing other users' relationship lists", async () => {
-    const fixture = getEventFixtures()[0];
+    const fixture = getFutureEventFixtures()[0];
     const event = Event.hydrate({ ...fixture, attendeeIds: [host, firstGuest] });
     events.set(event.id, event);
 

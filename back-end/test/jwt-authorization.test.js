@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { expect } from "chai";
 import { app, request } from "./helpers/http.js";
 import { mockEventDatabase } from "./helpers/eventDb.js";
-import { seeds } from "../src/data/seeds.js";
+import { getFutureEventFixtures } from "./helpers/fixtures.js";
 import ConnectionRequest from "../src/models/ConnectionRequest.js";
 import Session from "../src/models/Session.js";
 import User from "../src/models/User.js";
@@ -24,6 +24,7 @@ describe("[Alp] JWT authorization across protected routes", function () {
   const originalFindSession = Session.findOne;
   const originalFindRequests = ConnectionRequest.find;
   const originalFindRequestById = ConnectionRequest.findById;
+  const events = getFutureEventFixtures();
 
   let db;
   let documents;
@@ -157,7 +158,7 @@ describe("[Alp] JWT authorization across protected routes", function () {
       id === pendingRequest.id ? pendingRequest : null;
 
     db = mockEventDatabase();
-    db.setEvents(seeds.events);
+    db.setEvents(events);
   });
 
   afterEach(function () {
@@ -426,11 +427,11 @@ describe("[Alp] JWT authorization across protected routes", function () {
 
   it("leaving an event only removes the signed in user", async function () {
     const event = {
-      ...seeds.events[0],
+      ...events[0],
       organizerId: "user-sam",
       attendeeIds: ["user-alex", "user-jordan"],
     };
-    db.setEvents([event, ...seeds.events.slice(1)]);
+    db.setEvents([event, ...events.slice(1)]);
 
     const res = await request(app)
       .delete("/api/events/event-1/rsvp")
@@ -450,8 +451,8 @@ describe("[Alp] JWT authorization across protected routes", function () {
         status: "accepted",
       }),
     ];
-    const attendedEvent = { ...seeds.events[1], attendeeIds: ["user-alex"] };
-    db.setEvents([seeds.events[0], attendedEvent]);
+    const attendedEvent = { ...events[1], attendeeIds: ["user-alex"] };
+    db.setEvents([events[0], attendedEvent]);
 
     const res = await request(app)
       .get("/api/users/user-alex")

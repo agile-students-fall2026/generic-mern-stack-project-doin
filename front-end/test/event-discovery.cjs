@@ -9,7 +9,7 @@ const clientDirectory = path.resolve(process.env.DOIN_CLIENT_DIR ?? path.join(ro
 const baselineEvent = {
   title: "Coffee & Sketching",
   description: "Bring a sketchbook and spend an hour drawing over coffee. All experience levels are welcome. We’ll meet by the front entrance.",
-  date: "2026-11-28",
+  date: "2054-11-28",
   startTime: "10:30",
   endTime: "12:00",
   location: "Washington Square Park",
@@ -18,6 +18,7 @@ const baselineEvent = {
 };
 const categories = ["Art", "Food", "Games", "Music", "Social", "Sports"];
 const width = 393;
+const categoryField = (page) => page.getByRole("combobox", { name: "Category", exact: true });
 const height = 852;
 const viewport = { width, height };
 const cases = [];
@@ -162,7 +163,7 @@ async function main() {
       assert.equal(await card(guest, "Tennis Meetup").locator("a[href]").count(), 1);
       assert.equal(await card(guest, "Tennis Meetup").locator("button, input, select").count(), 0);
       assert.equal(await link(guest, "Tennis Meetup").getAttribute("href"), "/events/event-1");
-      assert.equal(await guest.getByRole("radio", { name: "All categories", exact: true }).isVisible(), false);
+      assert.equal(await categoryField(guest).isVisible(), false);
       assert.equal(await guest.locator(".event-card").count(), 3);
       await card(guest, baselineEvent.title).getByText("1/2 attending", { exact: true }).waitFor();
       assert.match(await card(guest, baselineEvent.title).locator("time").textContent(), /^Sat, Nov 28/);
@@ -182,14 +183,21 @@ async function main() {
       assert.equal(await summary.evaluate((node) => document.activeElement === node), true);
       assert.equal(await summary.evaluate((node) => getComputedStyle(node).outlineWidth), "2px");
       await guest.keyboard.press("Enter");
-      const category = guest.getByRole("radio", { name: "All categories", exact: true });
+      const category = categoryField(guest);
       await category.waitFor();
       await guest.keyboard.press("Tab");
       assert.equal(await category.evaluate((node) => document.activeElement === node), true);
-      assert.deepEqual((await guest.locator(".browse-filter-choice span").allTextContents()).slice(1), categories);
-      assert.equal(await guest.getByLabel("Date", { exact: true }).getAttribute("type"), "date");
+      assert.deepEqual((await category.locator("option").allTextContents()).slice(1), categories);
+      assert(await guest.getByRole("button", { name: "Open calendar", exact: true }).isVisible());
       measurements.expanded = await measure(guest);
       await capture(guest, "discover-expanded");
+      assert.equal(await category.evaluate((select) => getComputedStyle(select).appearance), "base-select");
+      await category.press("Space");
+      await guest.waitForFunction(() => document.querySelector("#event-category-filter").matches(":open"));
+      await capture(guest, "discover-category-menu");
+      await guest.keyboard.press("Escape");
+      await guest.waitForFunction(() => !document.querySelector("#event-category-filter").matches(":open"));
+      assert.equal(await category.evaluate((node) => document.activeElement === node), true);
       await summary.focus();
       await guest.keyboard.press("Space");
       assert.equal(await category.isVisible(), false);
@@ -208,20 +216,22 @@ async function main() {
       await filterResponse(guest, query, () => guest.locator("#event-search").fill(query.search));
       await toggle(guest).click();
       for (const [key, value, selector, method] of [
-        ["category", "Games", 'input[name="event-category"][value="Games"]', "check"],
+        ["category", "Games", "#event-category-filter", "selectOption"],
         ["location", "Brooklyn", "#event-location-filter", "selectOption"],
-        ["date", "2026-11-27", "#event-date-filter", "fill"],
+        ["date", "2054-11-27", "#event-date-filter", "fill"],
       ]) {
         query[key] = value;
-        const found = await filterResponse(guest, query, () => method === "check" ? guest.locator(selector).check() : guest.locator(selector)[method](value));
+        const found = await filterResponse(guest, query, () => guest.locator(selector)[method](value));
         assert.deepEqual(found.map((event) => event.id), ["event-2"]);
       }
-      await toggle(guest).click();
-      assert.match(await toggle(guest).innerText(), /Filters\s*3/);
       const chips = guest.getByRole("list", { name: "Active filters" });
+      assert.equal(await chips.count(), 0);
+      await toggle(guest).click();
+      await chips.waitFor();
+      assert.match(await toggle(guest).innerText(), /Filters\s*3/);
       assert.match(
         (await chips.getByRole("listitem").allTextContents()).join("|"),
-        /^Games ×\|Brooklyn ×\|Fri, Nov 27 ×$/
+        /^Games ×\|Brooklyn ×\|Fri, Nov 27, 2054 ×$/
       );
       await heading(guest, "Board Game Night").waitFor();
       await capture(guest, "discover-active-filters");
@@ -230,7 +240,7 @@ async function main() {
         {
           search: "Board",
           location: "Brooklyn",
-          date: "2026-11-27",
+          date: "2054-11-27",
         },
         () => guest.getByRole("button", {
           name: "Games, remove category filter",
@@ -251,6 +261,7 @@ async function main() {
         true
       );
       await toggle(guest).click();
+      await chips.waitFor({ state: "detached" });
       const cleared = await filterResponse(guest, { search: "Board" }, () =>
         guest.getByRole("button", { name: "Clear filters", exact: true }).click());
       assert.deepEqual(cleared.map((event) => event.id), ["event-2"]);
@@ -258,7 +269,7 @@ async function main() {
       assert.equal(await chips.count(), 0);
       assert.equal(await toggle(guest).evaluate((node) => document.activeElement === node), true);
       assert.match(await toggle(guest).innerText(), /^Filters\s*$/);
-      assert(await guest.getByRole("radio", { name: "All categories", exact: true }).isChecked());
+      assert.equal(await categoryField(guest).inputValue(), "");
       for (const selector of ["#event-location-filter", "#event-date-filter"]) {
         assert.equal(await guest.locator(selector).inputValue(), "");
       }
@@ -268,7 +279,7 @@ async function main() {
       await visitDiscovery(guest);
       await toggle(guest).click();
       const sport = await filterResponse(guest, { category: "Sports" }, () =>
-        guest.getByRole("radio", { name: "Sports", exact: true }).check());
+        categoryField(guest).selectOption("Sports"));
       assert.deepEqual(sport.map((event) => event.id), ["event-1"]);
       await visitDiscovery(guest);
       await toggle(guest).click();
@@ -277,12 +288,12 @@ async function main() {
       assert.deepEqual(nearby.map((event) => event.id), ["event-2"]);
       await visitDiscovery(guest);
       await toggle(guest).click();
-      const absent = await filterResponse(guest, { date: "2026-11-29" }, () =>
-        guest.getByLabel("Date", { exact: true }).fill("2026-11-29"));
+      const absent = await filterResponse(guest, { date: "2054-11-29" }, () =>
+        guest.getByLabel("Date", { exact: true }).fill("2054-11-29"));
       assert.deepEqual(absent, []);
       await results(guest).getByRole("status").filter({ hasText: "No events match your search." }).waitFor();
       assert.equal(await guest.locator(".event-card").count(), 0);
-      await filterResponse(guest, { search: "Board", date: "2026-11-29" }, () =>
+      await filterResponse(guest, { search: "Board", date: "2054-11-29" }, () =>
         guest.locator("#event-search").fill("Board")
       );
 
@@ -325,9 +336,9 @@ async function main() {
       assert.deepEqual(await response.json(), categories);
       assert.equal(await toggle(guest).evaluate((node) => document.activeElement === node), true);
       await toggle(guest).click();
-      const select = guest.getByRole("radio", { name: "All categories", exact: true });
+      const select = categoryField(guest);
       assert.equal(await select.isEnabled(), true);
-      assert.deepEqual((await guest.locator(".browse-filter-choice span").allTextContents()).slice(1), categories);
+      assert.deepEqual((await select.locator("option").allTextContents()).slice(1), categories);
     });
 
     await check("loading, result errors, retry, and empty searches are distinct", async () => {
@@ -504,7 +515,7 @@ await check("[Maurice] Event empty states provide useful next actions", async ()
     await visitDiscovery(guest);
 
     await results(guest).getByText(
-      "No events available yet.",
+      "No events yet",
       { exact: true }
     ).waitFor();
 

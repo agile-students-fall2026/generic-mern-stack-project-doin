@@ -6,7 +6,7 @@ import EventArtwork from "./EventArtwork";
 import "./EventCard.css";
 import Icon from "./Icon";
 
-export default function EventCard({ event, className = "", from, joined, children }) {
+export default function EventCard({ event, className = "", from, joined, ended, children }) {
   const titleId = useId();
   const origin = useOrigin();
   const date = formatEventDate(event.date);
@@ -38,11 +38,13 @@ export default function EventCard({ event, className = "", from, joined, childre
           <div className="event-card-foot">
             {attendeeCount != null && (
               <p className="event-card-meta event-card-attendance">
-                <Icon name="people" /><span>{attendeeCount}{Number.isInteger(event.capacity) && `/${event.capacity}`} attending</span>
+                <Icon name="people" /><span>{attendeeCount}{Number.isInteger(event.capacity) && `/${event.capacity}`} {ended ? "attended" : "attending"}</span>
               </p>
             )}
             {cancelled ? (
               <span className="event-card-unavailable">Canceled</span>
+            ) : ended ? (
+              <span className="event-card-unavailable">Event ended</span>
             ) : remaining !== null && (
               <span className={remaining === 0
                 ? "event-card-unavailable"
