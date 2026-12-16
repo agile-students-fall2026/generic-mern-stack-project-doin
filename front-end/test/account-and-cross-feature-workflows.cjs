@@ -77,7 +77,7 @@ async function register(page, account) {
     () => submit(page).click()
   );
 
-  await heading(page, "Your interests");
+  await heading(page, "What do you enjoy doing with others?");
 
   await verifyToast(
     page,
@@ -246,8 +246,9 @@ async function main() {
     }
 
     await alice.goto(origin);
-    const interests = await api(alice, "GET", "/api/interests", 200);
-    const categories = await api(alice, "GET", "/api/events/categories", 200);
+    const interestLabels = ["Coffee & Conversation", "Running", "Art & Creativity", "Movie Nights", "Food & Dining",
+      "Music & Concerts", "Study Groups", "Gaming", "Playing Sports", "Hiking"];
+    const categoryLabels = ["Art & Creativity", "Food & Dining", "Gaming", "Music & Concerts", "Social", "Playing Sports"];
     let aliceId;
     let bobId;
     let savedPhoto;
@@ -265,16 +266,18 @@ async function main() {
       await alice.goto(origin + "/missing-onboarding");
       await heading(alice, "Page not found");
       await link(alice, "Continue setup").click();
-      await heading(alice, "Your interests");
+      await heading(alice, "What do you enjoy doing with others?");
     });
 
-    await scenario("onboarding uses the canonical interest catalog and recovers from failure", async () => {
+    await scenario("onboarding displays activity labels, saves canonical interests, and recovers from failure", async () => {
       await retryCatalog(alice, "/api/interests", "Interests",
         () => alice.reload(), async () => assert(await button(alice, "Skip").isDisabled()));
       await alice.locator(".interests-grid button").first().waitFor();
-      assert.deepEqual(await alice.locator(".interests-grid button").allTextContents(), interests);
-      await button(alice, "Games").click();
-      await alice.locator(".interests-next").click();
+      assert.deepEqual(await alice.locator(".interests-grid button").allTextContents(), interestLabels);
+      await button(alice, "Gaming").click();
+      const saved = await browserRequest(alice, "POST", `/api/users/${aliceId}/interests`, 200,
+        () => button(alice, "Next").click());
+      assert.deepEqual((await saved.json()).interests, ["Games"]);
       await fillSetup(alice, credentials[0].username);
       await verifyToast(alice, "Interest preferences saved.");
     });
@@ -365,19 +368,19 @@ async function main() {
 
     await scenario("profile editing and People expose all existing interests and recover their catalogs", async () => {
       await retryCatalog(alice, "/api/interests", "Interests", () => link(alice, "Edit Profile").click(),
-        () => message(alice, "Games"));
+        () => message(alice, "Gaming"));
       await alice.locator(".edit-profile-interests button").first().waitFor();
-      assert.deepEqual(await alice.locator(".edit-profile-interests button").allTextContents(), interests);
-      assert.equal(await button(alice, "Games").getAttribute("aria-pressed"), "true");
+      assert.deepEqual(await alice.locator(".edit-profile-interests button").allTextContents(), interestLabels);
+      assert.equal(await button(alice, "Gaming").getAttribute("aria-pressed"), "true");
       await retryCatalog(alice, "/api/interests", "Interests", () => nav(alice, "People"), async () => {
         await heading(alice, credentials[1].name);
-        assert.equal(await alice.getByRole("checkbox", { name: "Games", exact: true }).count(), 0);
+        assert.equal(await alice.getByRole("checkbox", { name: "Gaming", exact: true }).count(), 0);
       });
       await alice.locator(".browse-filters summary").click();
-      await alice.getByRole("checkbox", { name: "Games", exact: true }).waitFor();
-      assert.deepEqual(await alice.locator(".browse-filter-choice span").allTextContents(), interests);
-      assert.equal(await alice.getByLabel("Search by name or username").count(), 1);
-      await alice.getByRole("checkbox", { name: "Games", exact: true }).check();
+      await alice.getByRole("checkbox", { name: "Gaming", exact: true }).waitFor();
+      assert.deepEqual(await alice.locator(".browse-filter-choice span").allTextContents(), interestLabels);
+      assert.equal(await alice.getByLabel("Search by name, username, or interest").count(), 1);
+      await alice.getByRole("checkbox", { name: "Gaming", exact: true }).check();
       await heading(alice, "Taylor Brooks");
     });
 
@@ -397,19 +400,19 @@ async function main() {
       assert.equal((await api(bob, "GET", `/api/users/${bobId}/connections`, 200))[0].id, aliceId);
     });
 
-    await scenario("canonical categories in Discover, Create, and Edit with form retry", async () => {
+    await scenario("activity labels in Discover, Create, and Edit preserve canonical category values", async () => {
       await nav(alice, "Events");
       await alice.locator(".event-filters summary").click();
       const categoryFilter = alice.getByRole("combobox", { name: "Category", exact: true });
       await categoryFilter.waitFor();
-      assert.deepEqual((await categoryFilter.locator("option").allTextContents()).slice(1), categories);
+      assert.deepEqual((await categoryFilter.locator("option").allTextContents()).slice(1), categoryLabels);
       await retryCatalog(alice, "/api/events/categories", "Categories",
         () => link(alice, "Create event").click(), async () => {
           assert(await submit(alice).isDisabled());
           await alice.locator("#event-title").fill("Long content layout event");
         });
-      await alice.locator("#event-category option").nth(categories.length).waitFor({ state: "attached" });
-      assert.deepEqual((await alice.locator("#event-category option").allTextContents()).slice(1), categories);
+      await alice.locator("#event-category option").nth(categoryLabels.length).waitFor({ state: "attached" });
+      assert.deepEqual((await alice.locator("#event-category option").allTextContents()).slice(1), categoryLabels);
       assert.equal(await alice.locator("#event-title").inputValue(), "Long content layout event");
       for (const [field, value] of Object.entries({
         description: "A test event", date: "2054-12-06", start: "12:00",
@@ -417,15 +420,17 @@ async function main() {
       })) {
         await alice.locator("#event-" + field).fill(value);
       }
-      await alice.locator("#event-category").selectOption("Art");
+      await alice.locator("#event-category").selectOption({ label: "Art & Creativity" });
       const created = await browserRequest(alice, "POST", "/api/events", 201, () => submit(alice).click());
       event = await created.json();
+      assert.equal(event.category, "Art");
       await heading(alice, event.title);
+      await alice.locator(".event-card-category").getByText("Art & Creativity", { exact: true }).waitFor();
       await link(alice, "Edit Event").click();
-      await alice.locator("#event-category option").nth(categories.length).waitFor({ state: "attached" });
-      assert.deepEqual((await alice.locator("#event-category option").allTextContents()).slice(1), categories);
+      await alice.locator("#event-category option").nth(categoryLabels.length).waitFor({ state: "attached" });
+      assert.deepEqual((await alice.locator("#event-category option").allTextContents()).slice(1), categoryLabels);
       assert.equal(await alice.locator("#event-category").inputValue(), "Art");
-      await alice.locator("#event-category").selectOption("Games");
+      await alice.locator("#event-category").selectOption({ label: "Gaming" });
       await browserRequest(alice, "PATCH", `/api/events/${event.id}`, 200, () => submit(alice).click());
       await heading(alice, event.title);
       assert.equal((await api(alice, "GET", `/api/events/${event.id}`, 200)).category, "Games");

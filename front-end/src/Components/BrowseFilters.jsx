@@ -10,7 +10,8 @@ export function FilterChoice({ type, name, value, checked, onChange, children })
   );
 }
 
-export default function BrowseFilters({ label, open, onToggle, active, onClear, onRemove, summaryRef, className = "", children }) {
+export default function BrowseFilters({ label, open, onToggle, active, onClear, onRemove, summaryRef,
+  removeLabel = (name, value) => `${value}, remove ${name} filter`, className = "", children }) {
   return (
     <>
       <details className={`browse-filters ${className}`} open={open}
@@ -38,7 +39,7 @@ export default function BrowseFilters({ label, open, onToggle, active, onClear, 
                 type="button"
                 className="browse-remove-filter"
                 onClick={() => onRemove(name)}
-                aria-label={name === value ? `Remove ${value} filter` : `${value}, remove ${name} filter`}
+                aria-label={removeLabel(name, value)}
               >
                 <span className="browse-filter-pill">{value} <span aria-hidden="true">×</span></span>
               </button>

@@ -27,6 +27,9 @@
 
 .event-detail-title .event-card-category { margin-top: 4px; }
 
+.event-details-long .event-detail-title { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.event-details-long .event-card-category { justify-self: start; margin-top: 0; }
+
 .event-organizer {
   display: flex;
   flex-wrap: wrap;
@@ -203,9 +206,7 @@
 @media (max-width: 350px) {
   .event-info { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
   .event-details-long .event-details-image { height: 92px; }
-  .event-details-long .event-detail-title { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .event-details-long .doin-page-title { font-size: 1.5rem; }
-  .event-details-long .event-card-category { justify-self: start; margin-top: 0; }
 }
 
 .rsvp-status {

@@ -106,6 +106,19 @@ describe("[Elize] MongoDB Event Discovery", function () {
         ]);
     });
 
+    it("matches display labels by the stored category while preserving text search", async function () {
+        const res = await request(app)
+            .get("/api/events")
+            .set("Cookie", auth.cookie("user-alex"))
+            .query({ search: "  PLAYING SPORTS  ", category: "Sports" });
+
+        expect(res.status).to.equal(200);
+        expect(capturedFilters.$or).to.deep.include({ category: { $in: ["Sports"] } });
+        expect(capturedFilters.$or).to.deep.include({ title: { $regex: "PLAYING SPORTS", $options: "i" } });
+        expect(capturedFilters.category).to.equal("Sports");
+        expect(res.body[0].category).to.equal("Sports");
+    });
+
     it("treats special search characters literally", async function () {
         await request(app)
             .get("/api/events")

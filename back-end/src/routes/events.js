@@ -1,6 +1,7 @@
 import { Router } from "express";
 import Event from "../models/Event.js";
 import { hasEventEnded } from "../shared/eventTiming.js";
+import { matchInterestLabels } from "../shared/interestCatalog.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 
 import {
@@ -46,8 +47,9 @@ router.get("/", requireAuth, async (req, res, next) => {
             status: "active",
         };
 
-        if (search?.trim()) {
-            const term = escapeRegex(search.trim());
+        const text = search?.trim();
+        if (text) {
+            const term = escapeRegex(text);
 
             filters.$or = [
                 {
@@ -69,6 +71,9 @@ router.get("/", requireAuth, async (req, res, next) => {
                     },
                 },
             ];
+
+            const categories = matchInterestLabels(eventCategories, text);
+            if (categories.length) filters.$or.push({ category: { $in: categories } });
         }
 
         if (category?.trim()) {

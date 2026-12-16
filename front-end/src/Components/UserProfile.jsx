@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { getInterestLabel } from "../../../back-end/src/shared/interestCatalog.js";
 import "./UserProfile.css";
 import Avatar from "./Avatar";
 import BackButton from "./BackButton";
@@ -96,7 +97,7 @@ export default function UserProfile({
                   data-shared={shared ? "" : undefined}
                   data-public={sharedInterests ? "" : undefined}>
                   {shared && <Icon name="check" />}
-                  {interest}
+                  {getInterestLabel(interest)}
                   {shared && <span className="doin-sr-only"> Shared interest</span>}
                 </li>
               );

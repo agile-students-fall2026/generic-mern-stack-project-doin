@@ -189,7 +189,7 @@ async function main() {
     await assertMobileLayout(page);
     fixture.setInterestStatus(401);
     await button(page, "Continue").click();
-    await heading(page, "Your interests");
+    await heading(page, "What do you enjoy doing with others?");
     await page.getByRole("alert").filter({ hasText: "Catalog unavailable." }).waitFor();
     assert.equal(new URL(page.url()).pathname, "/select-interests");
 
@@ -205,7 +205,7 @@ async function main() {
 
     fixture.setInterestStatus(200);
     await button(page, "Retry interests").click();
-    await button(page, "Coffee").click();
+    await button(page, "Coffee & Conversation").click();
     await button(page, "Next").click();
     await heading(page, "Set up your profile");
     await page.reload();
@@ -215,7 +215,7 @@ async function main() {
     await button(page, "Finish setup").click();
     await heading(page, "My Profile");
     await page.getByText("Ready to meet people.", { exact: true }).waitFor();
-    await page.getByText("Coffee", { exact: true }).waitFor();
+    await page.getByText("Coffee & Conversation", { exact: true }).waitFor();
 
     await page.setViewportSize({ width: 393, height: 852 });
     await page.route("**/api/users/me", (route) => route.abort(), { times: 1 });

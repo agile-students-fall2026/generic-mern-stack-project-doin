@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Link } from "react-router";
+import { getInterestLabel } from "../../../back-end/src/shared/interestCatalog.js";
 import { getEvent, getUserById, joinEvent, leaveEvent } from "../api";
 import Avatar from "../Components/Avatar";
 import BackButton from "../Components/BackButton";
@@ -227,7 +228,7 @@ const EventDetails = (props) => {
           <header className="event-details-header">
             <div className="event-detail-title">
               <h1 className="doin-page-title" ref={headingRef} tabIndex={-1}>{event.title}</h1>
-              <span className="event-card-category">{event.category}</span>
+              <span className="event-card-category">{getInterestLabel(event.category)}</span>
             </div>
             <div className="event-organizer">
               {isHost ? (

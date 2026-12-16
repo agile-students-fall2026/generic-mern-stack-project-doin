@@ -17,6 +17,7 @@ const baselineEvent = {
   capacity: 2,
 };
 const categories = ["Art", "Food", "Games", "Music", "Social", "Sports"];
+const categoryLabels = ["Art & Creativity", "Food & Dining", "Gaming", "Music & Concerts", "Social", "Playing Sports"];
 const width = 393;
 const categoryField = (page) => page.getByRole("combobox", { name: "Category", exact: true });
 const height = 852;
@@ -187,7 +188,7 @@ async function main() {
       await category.waitFor();
       await guest.keyboard.press("Tab");
       assert.equal(await category.evaluate((node) => document.activeElement === node), true);
-      assert.deepEqual((await category.locator("option").allTextContents()).slice(1), categories);
+      assert.deepEqual((await category.locator("option").allTextContents()).slice(1), categoryLabels);
       assert(await guest.getByRole("button", { name: "Open calendar", exact: true }).isVisible());
       measurements.expanded = await measure(guest);
       await capture(guest, "discover-expanded");
@@ -203,9 +204,10 @@ async function main() {
       assert.equal(await category.isVisible(), false);
     });
 
-    await check("search still matches titles, categories, and locations", async () => {
+    await check("search matches titles, category values, display labels, and locations", async () => {
       const input = guest.getByRole("searchbox", { name: "Search events" });
-      for (const [value, id] of [["board", "event-2"], ["sports", "event-1"], ["central park", "event-1"]]) {
+      for (const [value, id] of [["board", "event-2"], ["sports", "event-1"], ["playing sports", "event-1"],
+        ["gaming", "event-2"], ["central park", "event-1"]]) {
         const found = await filterResponse(guest, { search: value }, () => input.fill(value));
         assert.deepEqual(found.map((event) => event.id), [id]);
       }
@@ -231,7 +233,7 @@ async function main() {
       assert.match(await toggle(guest).innerText(), /Filters\s*3/);
       assert.match(
         (await chips.getByRole("listitem").allTextContents()).join("|"),
-        /^Games ×\|Brooklyn ×\|Fri, Nov 27, 2054 ×$/
+        /^Gaming ×\|Brooklyn ×\|Fri, Nov 27, 2054 ×$/
       );
       await heading(guest, "Board Game Night").waitFor();
       await capture(guest, "discover-active-filters");
@@ -243,7 +245,7 @@ async function main() {
           date: "2054-11-27",
         },
         () => guest.getByRole("button", {
-          name: "Games, remove category filter",
+          name: "Gaming, remove category filter",
           exact: true,
         }).click()
       );
@@ -338,7 +340,7 @@ async function main() {
       await toggle(guest).click();
       const select = categoryField(guest);
       assert.equal(await select.isEnabled(), true);
-      assert.deepEqual((await select.locator("option").allTextContents()).slice(1), categories);
+      assert.deepEqual((await select.locator("option").allTextContents()).slice(1), categoryLabels);
     });
 
     await check("loading, result errors, retry, and empty searches are distinct", async () => {

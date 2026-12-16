@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { Link } from "react-router";
+import { getInterestLabel } from "../../back-end/src/shared/interestCatalog.js";
 import BrowseFilters from "./Components/BrowseFilters";
 import CatalogStatus from "./Components/CatalogStatus";
 import PickerSelect from "./Components/PickerSelect";
@@ -27,7 +28,7 @@ export default function Explore({ refreshKey, userId }) {
   const filterSummary = useRef(null);
   const searchInput = useRef(null);
   const activeFilters = [
-    ["category", category],
+    ["category", getInterestLabel(category)],
     ["location", location],
     ["date", formatEventDate(date) || date],
   ].filter(([, value]) => value);
@@ -85,7 +86,7 @@ export default function Explore({ refreshKey, userId }) {
           {catalog.data && (
             <div className="event-filter-category">
               <label htmlFor="event-category-filter">Category</label>
-              <PickerSelect id="event-category-filter" name="category" options={catalog.data}
+              <PickerSelect id="event-category-filter" name="category" options={catalog.data} getOptionLabel={getInterestLabel}
                 placeholder="All categories" value={category}
                 onChange={(event) => update({ category: event.target.value })} />
             </div>
